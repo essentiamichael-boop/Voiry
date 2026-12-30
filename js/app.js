@@ -1,0 +1,280 @@
+import * as db from './store.js';
+import { record } from './recorder.js';
+import { detect, status, send } from './services/reminders-service.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const view = $('#view'), nav = $('#nav'), layer = $('#layer');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const uid = () => crypto.randomUUID();
+const day = t => new Date(t).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+const time = t => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const key = t => new Date(t).toLocaleDateString('en-CA');
+let cfg = {}, locked = true, recording = null, urls = [], mode = 'list', picked = '';
+const toast = m => { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(t.t); t.t = setTimeout(() => t.className = '', 2500); };
+const save = () => db.setKV('cfg', cfg);
+const theme = () => { const d = document.documentElement; d.dataset.theme = cfg.theme === 'dark' || (cfg.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; d.dataset.accent = cfg.accent || ''; };
+const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cfg.salt + s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const mic = icon('M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3');
+const tabs = [['home', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'], ['diary', 'M6 3h13v18H6a2 2 0 0 1 0-4h13M9 7h6'], ['notes', 'M4 4h16v10l-6 6H4zM14 20v-6h6'], ['settings', 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4']];
+
+// Onboarding, PIN gate and recovery
+let opener, activeAskCancel = null;
+function sheet(html) {
+  if (!layer.firstChild) opener = document.activeElement;
+  layer.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  view.inert = nav.inert = true;
+  const panel = layer.firstChild; panel.tabIndex = -1;
+  queueMicrotask(() => (panel.querySelector('input,select,textarea,button,[tabindex="0"]') || panel).focus());
+  return panel;
+}
+const close = (resolveAsk = true) => {
+  if (resolveAsk && activeAskCancel) { const cancel = activeAskCancel; activeAskCancel = null; cancel(false); }
+  layer.innerHTML = ''; view.inert = nav.inert = false; opener?.focus?.();
+};
+addEventListener('keydown', e => {
+  if (!layer.firstChild) return;
+  if (e.key === 'Escape' && !locked && !recording && !starting) { e.preventDefault(); close(); return; }
+  if (e.key === 'Tab') {
+    const panel = layer.firstChild;
+    const nodes = [...panel.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')].filter(n => n.offsetParent !== null);
+    if (!nodes.length) { e.preventDefault(); panel.focus(); return; }
+    const first = nodes[0], last = nodes[nodes.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+document.addEventListener('visibilitychange', () => document.hidden && recording?.checkpoint?.());
+const ask = (msg, yes) => new Promise(ok => {
+  let settled = false; const finish = value => { if (settled) return; settled = true; activeAskCancel = null; close(false); ok(value); };
+  const s = sheet(`<h2>${msg}</h2><p><button class="primary" id="y">${yes}</button></p><p><button id="n">Cancel</button></p>`);
+  activeAskCancel = finish; $('#y', s).onclick = () => finish(true); $('#n', s).onclick = () => finish(false);
+});
+function pin(title, done, extra = '') {
+  let v = '';
+  const s = sheet(`<h1>${title}</h1><p id="dots" aria-live="polite">○ ○ ○ ○</p><p id="err" class="warn" role="alert"></p><div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(n => n === '' ? '<span></span>' : `<button aria-label="${n === '⌫' ? 'Delete' : n}">${n}</button>`).join('')}</div>${extra}`);
+  const draw = () => $('#dots', s).textContent = [0,1,2,3].map(i => i < v.length ? '●' : '○').join(' ');
+  const press = async n => {
+    if (v.length === 4) return;
+    v = n === '⌫' ? v.slice(0, -1) : v + n; draw();
+    if (v.length === 4) { const e = await done(v); if (e) { v = ''; draw(); $('#err', s).textContent = e; } }
+  };
+  s.querySelectorAll('.pad button').forEach(b => b.onclick = () => press(b.textContent));
+  s.tabIndex = -1; s.focus(); s.onkeydown = e => /^\d$/.test(e.key) ? press(e.key) : e.key === 'Backspace' && press('⌫');
+  return s;
+}
+function intro(i = 0) {
+  const p = [['Your thoughts deserve a place.', 'Speak naturally. Voiry captures and organises what you say.'], ['A diary that listens', 'Voiry writes down your words and spots reminders, ready to hand over to Remind.'], ['A private space', 'A PIN guards the app. Device pairing and secure sync arrive with the Voiry service.']][i];
+  const s = sheet(`<div class="wave" aria-hidden="true"></div><h1>${p[0]}</h1><p class="muted">${p[1]}</p><p><button class="primary" id="next">Continue</button></p><button id="skip">Skip</button>`);
+  $('#next', s).onclick = () => i < 2 ? intro(i + 1) : askName();
+  $('#skip', s).onclick = askName;
+}
+function askName() {
+  const s = sheet(`<h1>What should we call you?</h1><label>Display name (optional)<input id="name" autocomplete="nickname"></label><button class="primary">Continue</button>`);
+  $('button', s).onclick = () => { cfg.name = $('#name', s).value.trim(); newPin(); };
+}
+function newPin(next = recovery) {
+  pin('Create a 4-digit PIN', a => { pin('Confirm your PIN', async b => { if (a !== b) return 'PINs don’t match. Try again.'; cfg.salt ||= uid(); cfg.pin = await hash(b); await next(); }); });
+}
+function recovery() {
+  const s = sheet(`<h1>Recovery question</h1><p class="muted">This is weaker than verified account recovery. Choose an answer others can’t guess.</p><label>Question<select id="q">${['Childhood nickname','First school','Childhood best friend','First city travelled to','First pet','Favourite childhood meal','Street where you grew up'].map(q => `<option>${q}</option>`).join('')}</select></label><label>Answer<input id="a" type="password" autocomplete="off"></label><button id="show">Show or hide answer</button><button class="primary">Finish setup</button>`);
+  $('#show', s).onclick = () => { const i = $('#a', s); i.type = i.type === 'password' ? 'text' : 'password'; };
+  $('.primary', s).onclick = async () => { const a = $('#a', s).value.trim().toLowerCase(); if (!a) return toast('Enter an answer'); cfg.q = $('#q', s).value; cfg.a = await hash(a); cfg.done = true; await save(); unlock(); };
+}
+const wait = () => Math.ceil(((cfg.until || 0) - Date.now()) / 1000);
+async function attempt(ok) {
+  if (wait() > 0) return `Too many tries. Wait ${wait()} seconds.`;
+  if (ok) { cfg.fails = 0; await save(); return ''; }
+  cfg.fails = (cfg.fails || 0) + 1; if (cfg.fails >= 5) cfg.until = Date.now() + 30000 * (cfg.fails - 4);
+  await save(); return 'That’s not right.';
+}
+function verify(next) {
+  if (!cfg.pin) return next();
+  const s = pin('Enter your current PIN', async v => { const e = await attempt(await hash(v) === cfg.pin); if (e) return e; next(); }, '<p><button id="x">Cancel</button></p>');
+  $('#x', s).onclick = close;
+}
+function lock() {
+  if (!cfg.pin) return toast('Set a PIN first');
+  locked = true; view.innerHTML = ''; nav.hidden = true; urls.forEach(URL.revokeObjectURL); urls = [];
+  const s = pin('Enter your PIN', async v => { const e = await attempt(await hash(v) === cfg.pin); if (e) return e; unlock(); }, '<p><button id="forgot">Forgot PIN?</button></p>');
+  $('#forgot', s).onclick = () => {
+    const f = sheet(`<h1>${esc(cfg.q)}</h1><label>Your answer<input id="a"></label><p id="err" role="alert"></p><button class="primary" id="go">Reset PIN</button> <p><button id="back">Back</button></p>`);
+    $('#back', f).onclick = lock;
+    $('#go', f).onclick = async () => { const e = await attempt(await hash($('#a', f).value.trim().toLowerCase()) === cfg.a); if (e) $('#err', f).textContent = e; else newPin(); };
+  };
+}
+const unlock = () => { locked = false; close(); nav.hidden = false; render(); recover().catch(() => toast('A recording still needs recovery. Free some storage.')); };
+
+// Saving
+const fresh = type => ({ id: uid(), type, createdAt: Date.now(), title: '', parts: [] });
+function titleFrom(text) {
+  const t = text.split(/[.!?\n]/)[0].replace(/^(so|well|okay|um+|today)[, ]+/i, '').replace(/^(i have|i've got|i had|i need to|i want to|this is|remind me to)\s+/i, '')
+    .trim();
+  return t.split(/\s+/).slice(0, 6).map(w => w.slice(0, 1).toUpperCase() + w.slice(1)).join(' ');
+}
+async function savePart(item, text, audio, meta = {}) {
+  const at = Date.now() - (meta.duration || 0);
+  const partId = meta.id || uid();
+  const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, audio, ...meta, mime: audio?.type, size: audio?.size, reminders: detect(text, at) }] };
+  await db.put(next); Object.assign(item, next);
+}
+async function addPart(item, ...args) {
+  await savePart(item, ...args); location.hash = 'item/' + item.id; render(); toast('Saved on this device');
+}
+let starting = false;
+async function speak(item) {
+  if (recording || starting) return; starting = true;
+  const s = sheet(`<h2 id="state">Waiting for the microphone</h2><p class="muted">Your microphone is used only while you record. Live text may be processed by your browser’s speech service.</p><div class="wave"></div><p id="clock"></p><div class="live" aria-live="polite"></div><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="row" style="justify-content:center"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button>`);
+  const partId = uid(); let interrupted = false;
+  const checkpoint = () => db.setKV('draft', { item, partId, ...recording.r.snapshot() }).catch(() => toast('Storage is full. Tap Done now.'));
+  let after;
+  const finish = async () => {
+    if (!recording || recording.busy) return; recording.busy = true; $('#state', s).textContent = 'Saving';
+    clearInterval(recording.t); await recording.writing?.catch(() => {});
+    const { text, audio, raw, duration } = recording.result ||= await recording.r.stop();
+    try {
+      await addPart(item, text, audio, { id: partId, raw, duration, interrupted }); await db.setKV('draft', null); recording = null; close();
+      if (after) speak(fresh('note'));
+    } catch { $('#state', s).textContent = 'Could not save. Free some storage, then tap Done.'; recording.busy = false; }
+  };
+  const command = async c => {
+    if (c === 'done') return finish();
+    if (c === 'new note') { after = true; return finish(); }
+    if (c === 'save') {
+      if (recording.saving || recording.busy) return; recording.saving = true;
+      const { text, audio, raw, duration } = recording.r.snapshot();
+      try { await (recording.writing = savePart(item, text, audio, { id: partId, raw, duration })); await checkpoint(); toast('Saved. Still recording'); }
+      catch { toast('Could not save. Still recording'); }
+      recording.saving = false; return;
+    }
+    if (c.startsWith('delete')) {
+      const box = $('#confirm', s); box.hidden = false; $('p', box).textContent = c[0].toUpperCase() + c.slice(1) + '?';
+      $('#yes', s).onclick = () => { $('.live', s).textContent = recording.r.run(c); box.hidden = true; toast('Deleted. Undo is available'); };
+      $('#no', s).onclick = () => box.hidden = true; return;
+    }
+    if (c === 'no-text') return $('#note', s).textContent = 'Live text stopped. Audio is still recording.';
+    toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
+  };
+  try {
+    const r = await record(t => $('.live', s).textContent = t, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
+    const start = Date.now(); let n = 0;
+    recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
+    $('#state', s).textContent = '● Recording';
+    if (!r.supported) $('.live', s).textContent = 'Live text isn’t available in this browser. Your audio is still recording.';
+    $('#done', s).disabled = false; $('#done', s).onclick = finish;
+    recording.checkpoint = checkpoint; $('#keep', s).onclick = () => command('save');
+    for (const c of ['undo', 'redo']) $('#' + c, s).onclick = () => $('.live', s).textContent = r.run(c);
+  } catch {
+    s.innerHTML = '<h1>Microphone unavailable</h1><p>Allow the microphone in your browser’s site settings, or type instead.</p><button class="primary" id="type">Type instead</button> <p><button id="x">Back</button></p>';
+    $('#x', s).onclick = close; $('#type', s).onclick = () => { close(); type(item); };
+  } finally { starting = false; }
+}
+async function recover() {
+  const d = await db.getKV('draft'); if (!d) return;
+  const item = await db.get(d.item.id) || d.item;
+  await addPart(item, d.text, d.audio, { id: d.partId, raw: d.raw, duration: d.duration, interrupted: true });
+  await db.setKV('draft', null); toast('Recovered an interrupted recording');
+}
+async function type(item) {
+  const slot = 'typed:' + (item.parts.length ? item.id : item.type), old = await db.getKV(slot) || '';
+  const s = sheet(`<h2>Write</h2><textarea aria-label="Your words" autofocus>${esc(old)}</textarea><button class="primary" id="ok">Save</button> <p><button id="x">Cancel</button></p>`);
+  $('textarea', s).oninput = e => db.setKV(slot, e.target.value);
+  $('#x', s).onclick = () => { close(); if ($('textarea', s).value) toast('Draft kept'); };
+  $('#ok', s).onclick = async e => { const t = $('textarea', s).value.trim(); if (!t) return; e.target.disabled = true; await addPart(item, t); await db.setKV(slot, ''); close(); };
+}
+
+// Screens
+const head = (t, extra = '') => `<div class="row between"><h1>${t}</h1>${extra}</div>`;
+const find = '<a class="btn" href="#search">Search</a>';
+const preview = x => esc(x.parts.map(p => p.text).join(' ').slice(0, 110) || 'Audio recording');
+const sound = x => x.parts.some(p => p.audio) ? ' · ♪ audio' : '';
+let limit = 30;
+const more = l => l.length > limit ? '<button id="older">Show more</button>' : '';
+const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small><br><b>${esc(x.title || 'Untitled')}</b><br>${preview(x)}</a>`).join('')}</div>${more(l)}`;
+const sticky = l => `<div class="notes">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>${day(x.createdAt)}${sound(x)}</small></a>`).join('')}</div>${more(l)}`;
+
+async function draw() {
+  urls.forEach(URL.revokeObjectURL); urls = [];
+  const [route, id] = location.hash.slice(1).split('/'), items = (await db.all()).sort((a, b) => b.createdAt - a.createdAt);
+  const live = items.filter(x => !x.deletedAt), diary = live.filter(x => x.type === 'diary'), notes = live.filter(x => x.type === 'note');
+  const todays = diary.filter(x => key(x.createdAt) === key(Date.now()));
+  const reminders = live.flatMap(x => x.parts.flatMap(p => (p.reminders || []).map(r => ({ r, x }))));
+  const on = (sel, fn) => view.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset.id, b));
+  const current = route === 'today' ? 'home' : route || 'home';
+  nav.innerHTML = tabs.map(([t, d]) => `<a href="#${t}" ${t === current ? 'aria-current="page"' : ''}>${icon(d)}${t[0].toUpperCase() + t.slice(1)}</a>`).join('');
+
+  if (route === 'today') {
+    view.innerHTML = `<a class="btn" href="#home">Back</a><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><p class="card">What stayed with you today?</p><button class="hero" id="speak"><span class="orb">${mic}</span>Start speaking</button><button id="type">Type instead</button><h2>Earlier today</h2>${todays.length ? stack(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
+    const target = () => todays[0] || fresh('diary');
+    $('#speak').onclick = () => speak(target()); $('#type').onclick = () => type(target());
+  } else if (route === 'diary') {
+    const dates = new Set(diary.map(x => key(x.createdAt))), now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    const cal = `<h2>${now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><div class="cal">${'<span></span>'.repeat(new Date(y, m, 1).getDay())}${Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => { const k = key(new Date(y, m, i + 1)); return `<button data-id="${k}" class="${dates.has(k) ? 'has' : ''}" aria-pressed="${k === picked}" aria-label="${day(new Date(y, m, i + 1))}${dates.has(k) ? ', has entries' : ''}">${i + 1}</button>`; }).join('')}</div>`;
+    const list = mode === 'cal' && picked ? diary.filter(x => key(x.createdAt) === picked) : diary;
+    view.innerHTML = head('Diary', find) + `<div class="row"><button id="list" class="${mode === 'list' ? 'primary' : ''}">List</button><button id="cal" class="${mode === 'cal' ? 'primary' : ''}">Calendar</button><button id="new">New entry</button></div>${mode === 'cal' ? cal : ''}<br>${list.length ? stack(list) : '<p>No entries here yet. Your words will gather on this page.</p><a class="btn primary" href="#today">Start today’s diary</a>'}`;
+    $('#list').onclick = () => { mode = 'list'; render(); }; $('#cal').onclick = () => { mode = 'cal'; render(); };
+    $('#new').onclick = () => speak(fresh('diary'));
+    on('.cal button', k => { picked = k; render(); });
+  } else if (route === 'notes') {
+    view.innerHTML = head('Notes', find) + `<div class="row"><button class="primary" id="voice">New voice note</button><button id="typed">Type a note</button></div>${notes.length ? sticky(notes) : '<p>Ideas and lists live here, apart from your diary. Add your first note.</p>'}`;
+    $('#voice').onclick = () => speak(fresh('note')); $('#typed').onclick = () => type(fresh('note'));
+  } else if (route === 'item') {
+    const x = live.find(i => i.id === id); if (!x) return location.hash = 'home';
+    view.innerHTML = `<a class="btn" href="#${x.type === 'note' ? 'notes' : 'diary'}">Back</a><label>Title<input id="title" value="${esc(x.title)}"></label><small>${navigator.onLine ? '' : 'Offline · '}Saved on this device · sync pending</small>` +
+      x.parts.map((p, i) => `<section class="card"><small>${day(p.at)}, ${time(p.at)}</small>${p.interrupted ? '<p class="warn">Interrupted recording. It may be incomplete.</p>' : ''}<textarea data-i="${i}" aria-label="Text">${esc(p.text)}</textarea>${p.audio ? `<audio controls src="${urls[urls.push(URL.createObjectURL(p.audio)) - 1]}"></audio><button class="danger noaudio" data-id="${i}">Delete audio</button>` : ''}` +
+        (p.reminders || []).map(r => `<div class="card" data-r="${r.id}"><b class="warn">${status(r)}</b><label>Task<input name="task" value="${esc(r.task)}"></label><label>Date<input type="date" name="date" value="${r.date}"></label><label>Time<input type="time" name="time" value="${r.time}"></label><button class="send">Send to Remind</button> <button class="cancel">${r.cancelled ? 'Restore reminder' : 'Cancel reminder'}</button></div>`).join('') + '</section>').join('') +
+      `<div class="row"><button class="primary" id="more">Speak more</button><button id="write">Type more</button><button class="danger" id="del">Delete</button></div>`;
+    $('#title').onchange = e => { x.title = e.target.value; db.put(x); };
+    view.querySelectorAll('textarea').forEach(t => t.oninput = () => { x.parts[t.dataset.i].text = t.value; db.put(x).catch(() => toast('Could not save')); });
+    view.querySelectorAll('[data-r] input').forEach(f => f.onchange = async () => { const card = f.closest('[data-r]'), r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === card.dataset.r); r[f.name] = f.value; $('b', card).textContent = status(r); await db.put(x); });
+    on('.send', async (_, b) => { const r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === b.closest('[data-r]').dataset.r); b.disabled = true; await send(r); await db.put(x); toast(status(r)); render(); });
+    on('.cancel', async (_, b) => { const r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === b.closest('[data-r]').dataset.r); r.cancelled = !r.cancelled; await db.put(x); render(); });
+    on('.noaudio', async i => { if (await ask('Delete this audio for good? The text stays.', 'Delete audio')) { delete x.parts[i].audio; await db.put(x); render(); } });
+    $('#more').onclick = () => speak(x); $('#write').onclick = () => type(x);
+    $('#del').onclick = async () => { if (await ask('Move to Recently Deleted? You have 30 days to restore it.', 'Delete')) { x.deletedAt = Date.now(); await db.put(x); location.hash = x.type === 'note' ? 'notes' : 'diary'; } };
+  } else if (route === 'search') {
+    view.innerHTML = head('Search') + '<input type="search" id="q" aria-label="Search diary and notes" placeholder="Search diary and notes"><div id="res"></div>';
+    $('#q').oninput = e => {
+      const query = e.target.value.trim(); const q = query.toLowerCase();
+      const hits = q ? live.filter(x => (x.title + ' ' + x.parts.map(p => p.text).join(' ')).toLowerCase().includes(q)) : [];
+      const marked = value => { const safe = esc(value); if (!query) return safe; const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return safe.replace(new RegExp('(' + escaped + ')', 'ig'), '<mark>$1</mark>'); };
+      $('#res').innerHTML = hits.map(x => { const all = x.parts.map(p => p.text).join(' '), source = all || x.title, at = Math.max(0, source.toLowerCase().indexOf(q) - 30); return `<a class="card" style="display:block" href="#item/${x.id}"><small>${x.type === 'note' ? 'Note' : 'Diary entry'} · ${day(x.createdAt)}</small><br><b>${marked(x.title || 'Untitled')}</b><p>${marked(source.slice(at, at + 120))}</p></a>`; }).join('') || (q ? '<p>No results. Try another word.</p>' : '');
+    };
+    $('#q').focus();
+  } else if (route === 'settings') {
+    const opt = (k, list) => `<select id="${k}">${list.map(([v, n]) => `<option value="${v}" ${String(cfg[k] ?? '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    view.innerHTML = head('Settings') + `<h2>Personalisation</h2><label>Display name<input id="name" value="${esc(cfg.name)}"></label><label>Theme${opt('theme', [['', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</label><label>Accent${opt('accent', [['', 'Amber'], ['plum', 'Plum'], ['forest', 'Forest'], ['ocean', 'Ocean']])}</label><h2>Privacy and security</h2><label>Lock after${opt('idle', [['1', '1 minute'], ['', '5 minutes'], ['15', '15 minutes']])}</label><div class="row"><button id="lock">Lock now</button><button id="change">${cfg.pin ? 'Change PIN' : 'Set PIN'}</button>${cfg.pin ? '<button id="recq">Recovery question</button><button id="off">Turn off PIN</button>' : ''}</div><h2>Sync, devices and Remind</h2><p class="card">Not connected yet. Your content is stored only on this device, so clearing browser data removes it.</p><h2>Storage</h2><a class="btn" href="#deleted">Recently Deleted</a><h2>About</h2><p>Voiry 0.4, development build</p>`;
+    view.querySelectorAll('input,select').forEach(f => f.onchange = () => { cfg[f.id] = f.value; save(); theme(); toast('Saved'); });
+    $('#lock').onclick = lock;
+    const saved = async m => { await save(); close(); render(); toast(m); };
+    $('#change').onclick = () => verify(() => newPin(cfg.a ? () => saved('PIN saved') : recovery));
+    if (cfg.pin) { $('#recq').onclick = () => verify(recovery); $('#off').onclick = () => verify(async () => { delete cfg.pin; await saved('PIN turned off'); }); }
+  } else if (route === 'deleted') {
+    const gone = items.filter(x => x.deletedAt);
+    view.innerHTML = '<a class="btn" href="#settings">Back</a><h1>Recently Deleted</h1>' + (gone.map(x => { const remaining = Math.max(0, 30 - Math.floor((Date.now() - x.deletedAt) / 864e5)); return `<div class="card"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>Deleted ${day(x.deletedAt)} · ${remaining} day${remaining === 1 ? '' : 's'} remaining</small><p><button class="back" data-id="${x.id}">Restore</button> <button class="danger kill" data-id="${x.id}">Delete forever</button></p></div>`; }).join('') || '<p>Nothing here.</p>');
+    on('.back', async i => { const x = await db.get(i); delete x.deletedAt; await db.put(x); toast('Restored'); render(); });
+    on('.kill', async i => { if (await ask('Delete forever? This can’t be undone.', 'Delete forever')) { await db.remove(i); render(); } });
+  } else {
+    const h = new Date().getHours();
+    view.innerHTML = `<p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="hero" href="#today"><span class="orb">${mic}</span>Start today’s diary</a><button id="new">New entry</button><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}<h2>Notes</h2>${sticky(notes.slice(0, 2))}<a class="btn" href="#notes">All notes</a><h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>`;
+    $('#new').onclick = () => speak(fresh('diary'));
+  }
+  on('#older', () => { limit += 30; render(); });
+}
+function render() {
+  if (locked) return;
+  if (document.startViewTransition) document.startViewTransition(draw); else draw();
+}
+addEventListener('hashchange', () => { if (!recording) { if (!locked) close(); render(); scrollTo(0, 0); } });
+addEventListener('beforeunload', e => recording && e.preventDefault());
+let seen = Date.now();
+const idle = () => { if (!locked && !recording && Date.now() - seen > (cfg.idle || 5) * 60000) lock(); };
+['pointerdown', 'keydown'].forEach(n => addEventListener(n, () => { idle(); seen = Date.now(); }, true));
+setInterval(idle, 10000); document.addEventListener('visibilitychange', idle);
+
+cfg = await db.getKV('cfg') || {}; theme();
+for (const x of await db.all()) if (x.deletedAt < Date.now() - 30 * 864e5) await db.remove(x.id);
+cfg.pin ? lock() : cfg.done ? unlock() : intro();
+navigator.serviceWorker?.register('service-worker.js').then(reg => reg.addEventListener('updatefound', () => {
+  const w = reg.installing; w.addEventListener('statechange', () => w.state === 'installed' && navigator.serviceWorker.controller && toast('Update ready. Close and reopen Voiry.'));
+}));

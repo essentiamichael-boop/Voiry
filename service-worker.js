@@ -1,1 +1,6 @@
-const V='voiry-v4'; const FILES=['./','index.html','manifest.webmanifest','css/tokens.css','css/app.css','js/app.js','js/store.js','js/recorder.js','js/crypto.js','js/services/reminders-service.js','js/services/voice-command-service.js','assets/icons/192.png','assets/icons/512.png']; self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(u=>new Request(u,{cache:'reload'})))))); self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==V).map(n=>caches.delete(n)))))); self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request))));
+// App-shell cache only; API responses are never cached. Bump the version when files change.
+const V = 'voiry-v4';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/tokens.css', 'css/app.css', 'js/app.js', 'js/store.js', 'js/recorder.js', 'js/services/reminders-service.js', 'js/services/voice-command-service.js', 'assets/icons/192.png', 'assets/icons/512.png'];
+self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' }))))));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== V).map(n => caches.delete(n))))));
+self.addEventListener('fetch', e => e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))));
