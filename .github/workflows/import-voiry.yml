@@ -1,19 +1,19 @@
 name: Import verified Voiry source
 on:
   push:
-    paths:
-      - 'Voiry_V4_Backend_Working.zip'
     branches:
       - main
 permissions:
   contents: write
 jobs:
   import:
+    if: ${{ github.event.head_commit.message != 'Import verified Voiry V4 source' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Extract app source
         run: |
+          if [ ! -f Voiry_V4_Backend_Working.zip ]; then echo "Source archive already imported"; exit 0; fi
           unzip -o Voiry_V4_Backend_Working.zip -d /tmp/voiry-import
           test -f /tmp/voiry-import/voiry/index.html
           cp -a /tmp/voiry-import/voiry/. .
