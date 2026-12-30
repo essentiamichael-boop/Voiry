@@ -1,0 +1,27 @@
+name: Import verified Voiry source
+on:
+  push:
+    paths:
+      - 'Voiry_V4_Backend_Working.zip'
+    branches:
+      - main
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract app source
+        run: |
+          unzip -o Voiry_V4_Backend_Working.zip -d /tmp/voiry-import
+          test -f /tmp/voiry-import/voiry/index.html
+          cp -a /tmp/voiry-import/voiry/. .
+          rm -f Voiry_V4_Backend_Working.zip
+      - name: Commit extracted app
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import verified Voiry V4 source"
+          git push
