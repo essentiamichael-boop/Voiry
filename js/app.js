@@ -163,21 +163,21 @@ async function speak(item) {
     }
     if (c.startsWith('delete')) {
       const box = $('#confirm', s); box.hidden = false; $('p', box).textContent = c[0].toUpperCase() + c.slice(1) + '?';
-      $('#yes', s).onclick = () => { $('#live-note', s).value = recording.r.run(c); box.hidden = true; toast('Deleted. Undo is available'); };
+      $('#yes', s).onclick = () => { const note = $('#live-note', s); note.value = recording.r.run(c); note.scrollTop = note.scrollHeight; box.hidden = true; toast('Deleted. Undo is available'); };
       $('#no', s).onclick = () => box.hidden = true; return;
     }
     if (c === 'no-text') return $('#note', s).textContent = 'Live text stopped. Audio is still recording.';
     toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
   };
   try {
-    const r = await record(t => $('#live-note', s).value = t, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
+    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
     const start = Date.now(); let n = 0;
     recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
     $('#state', s).textContent = '● Recording';
     if (!r.supported) { $('#live-note', s).placeholder = 'Live transcription is unavailable in this browser. Your audio is still recording.'; $('#note', s).textContent = 'Live transcription is unavailable. Audio recording is still active.'; }
     $('#done', s).disabled = false; $('#done', s).onclick = finish;
     recording.checkpoint = checkpoint; $('#keep', s).onclick = () => command('save');
-    for (const c of ['undo', 'redo']) $('#' + c, s).onclick = () => $('#live-note', s).value = r.run(c);
+    for (const c of ['undo', 'redo']) $('#' + c, s).onclick = () => (() => { const note = $('#live-note', s); note.value = r.run(c); note.scrollTop = note.scrollHeight; })();
   } catch {
     s.innerHTML = '<h1>Microphone unavailable</h1><p>Allow the microphone in your browser’s site settings, or type instead.</p><button class="primary" id="type">Type instead</button> <p><button id="x">Back</button></p>';
     $('#x', s).onclick = close; $('#type', s).onclick = () => { close(); type(item); };
