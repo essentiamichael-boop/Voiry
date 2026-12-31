@@ -156,6 +156,24 @@ h1{font-size:2.7rem}
 .face i:first-child{left:.65rem}.face i:nth-child(2){right:.65rem}
 .face b{position:absolute;left:50%;top:2.15rem;translate:-50%;width:1.8rem;height:calc(.55rem + var(--v,0)*1.7rem);border-radius:.3rem .3rem 2rem 2rem;background:#17171C;transition:height .08s}
 
+/* Live note: the transcript is the note, not a separate recording transcript panel. */
+.sheet:has(#live-note){display:flex;flex-direction:column;gap:.65rem;text-align:left;min-height:min(88dvh,760px)}
+.note-live-head{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.note-live-head h2{margin:.2rem 0;font-size:1.35rem}
+.note-live-head .eyebrow{margin:0;color:var(--muted);font-size:.68rem;font-weight:800;letter-spacing:.16em}
+.live-indicator{font-size:.75rem;font-weight:750;color:#ef7777;white-space:nowrap}
+.note-paper{flex:1;min-height:230px;display:flex;flex-direction:column;padding:1rem;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:inset 0 1px 0 #ffffff12}
+.live-note{flex:1;width:100%;min-height:220px;resize:none;border:0!important;outline:0!important;padding:.2rem!important;background:transparent!important;color:var(--text)!important;font:500 1.15rem/1.75 inherit!important;white-space:pre-wrap;box-shadow:none!important}
+.live-note::placeholder{color:var(--muted)}
+.live-hint{margin:.6rem 0 0;color:var(--muted);font-size:.78rem}
+.note-live-tools{display:flex;align-items:center;gap:1rem;justify-content:center}
+.note-live-tools .wave{width:64px;height:64px;margin:.3rem!important;flex:0 0 64px}
+.note-live-tools .wave .face{scale:.8}
+.note-live-tools #clock{margin:0;font-size:1.35rem;min-height:0}
+.note-live-tools .muted{margin:.2rem 0;font-size:.75rem}
+.note-privacy{font-size:.72rem;margin:.2rem 0}
+.note-actions{justify-content:center;flex-wrap:wrap}
+
 /* listening screens */
 .sheet>.wave{width:176px;height:170px;background:var(--accent);border-radius:58% 42% 46% 54%/55% 56% 44% 45%;animation:rise .6s var(--ease) both,blob 6s ease-in-out infinite alternate}
 .wave .face{scale:1.6}
