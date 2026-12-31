@@ -138,7 +138,7 @@ async function addPart(item, ...args) {
 let starting = false;
 async function speak(item) {
   if (recording || starting) return; starting = true;
-  const s = sheet(`<h2 id="state">Waiting for the microphone</h2><p class="muted">Your microphone is used only while you record. Live text may be processed by your browser’s speech service.</p><div class="wave" aria-hidden="true">${face}</div><p id="clock"></p><div class="live" aria-live="polite"></div><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="row" style="justify-content:center"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button>`);
+  const s = sheet(`<div class="note-live-head"><div><p class="eyebrow">LIVE NOTE</p><h2 id="note-title">${esc(item.title || (item.type === 'diary' ? 'Today’s diary' : 'Untitled note'))}</h2></div><span class="live-indicator" id="state">● Listening</span></div><div class="note-paper"><textarea id="live-note" class="live-note" aria-label="Your note as you speak" placeholder="Your words will appear here as you speak…" readonly></textarea><p class="live-hint">Your words appear here in real time. You can pause and continue whenever you're ready.</p></div><div class="note-live-tools"><div class="wave" aria-hidden="true">${face}</div><div><p id="clock">00:00:00</p><p class="muted">Recording audio and writing your note</p></div></div><p class="muted note-privacy">Live text may be processed by your browser’s speech service.</p><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="row note-actions"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button>`);
   const partId = uid(); let interrupted = false;
   const checkpoint = () => db.setKV('draft', { item, partId, ...recording.r.snapshot() }).catch(() => toast('Storage is full. Tap Done now.'));
   let after;
@@ -163,21 +163,21 @@ async function speak(item) {
     }
     if (c.startsWith('delete')) {
       const box = $('#confirm', s); box.hidden = false; $('p', box).textContent = c[0].toUpperCase() + c.slice(1) + '?';
-      $('#yes', s).onclick = () => { $('.live', s).textContent = recording.r.run(c); box.hidden = true; toast('Deleted. Undo is available'); };
+      $('#yes', s).onclick = () => { $('#live-note', s).value = recording.r.run(c); box.hidden = true; toast('Deleted. Undo is available'); };
       $('#no', s).onclick = () => box.hidden = true; return;
     }
     if (c === 'no-text') return $('#note', s).textContent = 'Live text stopped. Audio is still recording.';
     toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
   };
   try {
-    const r = await record(t => $('.live', s).textContent = t, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
+    const r = await record(t => $('#live-note', s).value = t, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
     const start = Date.now(); let n = 0;
     recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
     $('#state', s).textContent = '● Recording';
-    if (!r.supported) $('.live', s).textContent = 'Live text isn’t available in this browser. Your audio is still recording.';
+    if (!r.supported) { $('#live-note', s).placeholder = 'Live transcription is unavailable in this browser. Your audio is still recording.'; $('#note', s).textContent = 'Live transcription is unavailable. Audio recording is still active.'; }
     $('#done', s).disabled = false; $('#done', s).onclick = finish;
     recording.checkpoint = checkpoint; $('#keep', s).onclick = () => command('save');
-    for (const c of ['undo', 'redo']) $('#' + c, s).onclick = () => $('.live', s).textContent = r.run(c);
+    for (const c of ['undo', 'redo']) $('#' + c, s).onclick = () => $('#live-note', s).value = r.run(c);
   } catch {
     s.innerHTML = '<h1>Microphone unavailable</h1><p>Allow the microphone in your browser’s site settings, or type instead.</p><button class="primary" id="type">Type instead</button> <p><button id="x">Back</button></p>';
     $('#x', s).onclick = close; $('#type', s).onclick = () => { close(); type(item); };
