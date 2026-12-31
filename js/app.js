@@ -11,6 +11,8 @@ const time = t => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', m
 const key = t => new Date(t).toLocaleDateString('en-CA');
 let cfg = {}, locked = true, recording = null, urls = [], mode = 'list', picked = '';
 const bars = '<span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
+// Voiry's listener: its mouth follows the microphone level.
+const face = '<span class="face" aria-hidden="true"><i></i><i></i><b></b></span>';
 let tap = null, shown = null;
 addEventListener('pointerdown', e => tap = { x: e.clientX, y: e.clientY }, true);
 addEventListener('keydown', () => tap = null, true);
@@ -77,7 +79,7 @@ function pin(title, done, extra = '') {
 }
 function intro(i = 0) {
   const p = [['Your thoughts deserve a place.', 'Speak naturally. Voiry captures and organises what you say.'], ['A diary that listens', 'Voiry writes down your words and spots reminders, ready to hand over to Remind.'], ['A private space', 'A PIN guards the app. Device pairing and secure sync arrive with the Voiry service.']][i];
-  const s = sheet(`<div class="wave" aria-hidden="true">${bars}</div><h1>${p[0]}</h1><p class="muted">${p[1]}</p><p><button class="primary" id="next">Continue</button></p><button id="skip">Skip</button>`);
+  const s = sheet(`<div class="wave" aria-hidden="true">${face}</div><h1>${p[0]}</h1><p class="muted">${p[1]}</p><p><button class="primary" id="next">Continue</button></p><button id="skip">Skip</button>`);
   $('#next', s).onclick = () => i < 2 ? intro(i + 1) : askName();
   $('#skip', s).onclick = askName;
 }
@@ -136,7 +138,7 @@ async function addPart(item, ...args) {
 let starting = false;
 async function speak(item) {
   if (recording || starting) return; starting = true;
-  const s = sheet(`<h2 id="state">Waiting for the microphone</h2><p class="muted">Your microphone is used only while you record. Live text may be processed by your browser’s speech service.</p><div class="wave" aria-hidden="true">${bars}</div><p id="clock"></p><div class="live" aria-live="polite"></div><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="row" style="justify-content:center"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button>`);
+  const s = sheet(`<h2 id="state">Waiting for the microphone</h2><p class="muted">Your microphone is used only while you record. Live text may be processed by your browser’s speech service.</p><div class="wave" aria-hidden="true">${face}</div><p id="clock"></p><div class="live" aria-live="polite"></div><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="row" style="justify-content:center"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button>`);
   const partId = uid(); let interrupted = false;
   const checkpoint = () => db.setKV('draft', { item, partId, ...recording.r.snapshot() }).catch(() => toast('Storage is full. Tap Done now.'));
   let after;
@@ -202,7 +204,7 @@ const preview = x => esc(x.parts.map(p => p.text).join(' ').slice(0, 110) || 'Au
 const sound = x => x.parts.some(p => p.audio) ? ' · ♪ audio' : '';
 let limit = 30;
 const more = l => l.length > limit ? '<button id="older">Show more</button>' : '';
-const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small><br><b>${esc(x.title || 'Untitled')}</b><br>${preview(x)}</a>`).join('')}</div>${more(l)}`;
+const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}" class="${sound(x) ? 'voiced' : ''}"><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small><br><b>${esc(x.title || 'Untitled')}</b><br>${preview(x)}</a>`).join('')}</div>${more(l)}`;
 const sticky = l => `<div class="notes">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>${day(x.createdAt)}${sound(x)}</small></a>`).join('')}</div>${more(l)}`;
 
 async function draw() {
@@ -212,14 +214,17 @@ async function draw() {
   const todays = diary.filter(x => key(x.createdAt) === key(Date.now()));
   const reminders = live.flatMap(x => x.parts.flatMap(p => (p.reminders || []).map(r => ({ r, x }))));
   const on = (sel, fn) => view.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset.id, b));
-  const current = route === 'today' ? 'home' : route || 'home';
-  if (!nav.firstChild) nav.innerHTML = tabs.map(([t, d]) => `<a href="#${t}">${icon(d)}${t[0].toUpperCase() + t.slice(1)}</a>`).join('');
+  const current = route || 'home';
+  const slots = [tabs[0], tabs[1], ['today'], tabs[2], tabs[3]];
+  if (!nav.firstChild) nav.innerHTML = slots.map(([t, d]) => t === 'today' ? `<a href="#today" class="talk" aria-label="Today’s diary">${mic}</a>` : `<a href="#${t}">${icon(d)}<span>${t[0].toUpperCase() + t.slice(1)}</span></a>`).join('');
   [...nav.children].forEach((a, i) => {
-    if (tabs[i][0] === current) { a.setAttribute('aria-current', 'page'); nav.style.setProperty('--i', i); } else a.removeAttribute('aria-current');
+    if (slots[i][0] === current) { a.setAttribute('aria-current', 'page'); nav.style.setProperty('--i', i); } else a.removeAttribute('aria-current');
   });
+  nav.classList.toggle('away', !slots.some(([t]) => t === current));
+  view.dataset.screen = current;
 
   if (route === 'today') {
-    view.innerHTML = `<a class="btn" href="#home">Back</a><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><p class="card">What stayed with you today?</p><button class="hero" id="speak"><span class="orb">${mic}</span><span class="label">Start speaking</span>${bars}</button><button id="type">Type instead</button><h2>Earlier today</h2>${todays.length ? stack(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
+    view.innerHTML = `<a class="btn" href="#home">Back</a><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><p class="card">What stayed with you today?</p><button class="hero" id="speak"><span class="orb">${mic}</span><span class="label">Start speaking</span>${bars}<span class="buddy" aria-hidden="true">${face}</span></button><button id="type">Type instead</button><h2>Earlier today</h2>${todays.length ? stack(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
     const target = () => todays[0] || fresh('diary');
     $('#speak').onclick = () => speak(target()); $('#type').onclick = () => type(target());
   } else if (route === 'diary') {
@@ -271,7 +276,7 @@ async function draw() {
     on('.kill', async i => { if (await ask('Delete forever? This can’t be undone.', 'Delete forever')) { await db.remove(i); render(); } });
   } else {
     const h = new Date().getHours();
-    view.innerHTML = `<p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="hero" href="#today"><span class="orb">${mic}</span><span class="label">Start today’s diary</span>${bars}</a><button id="new">New entry</button><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}<h2>Notes</h2>${sticky(notes.slice(0, 2))}<a class="btn" href="#notes">All notes</a><h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>`;
+    view.innerHTML = `<p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="hero" href="#today"><span class="orb">${mic}</span><span class="label">Start today’s diary</span>${bars}<span class="buddy" aria-hidden="true">${face}</span></a><button id="new">New entry</button><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}<h2>Notes</h2>${sticky(notes.slice(0, 2))}<a class="btn" href="#notes">All notes</a><h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>`;
     $('#new').onclick = () => speak(fresh('diary'));
   }
   on('#older', () => { limit += 30; render(); });
