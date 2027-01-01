@@ -3,7 +3,6 @@ import { selection } from './select.js';
 import { record, listenForAnswer } from './recorder.js';
 import { detect, status, send, connect as connectRemindTransport } from './services/reminders-service.js';
 import { initialiseRemind, connectRemind, isRemindConnected, sendReminder } from './services/remind-bridge.js';
-connectRemindTransport(sendReminder);
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view'), nav = $('#nav'), layer = $('#layer');
@@ -142,6 +141,7 @@ async function savePart(item, text, meta = {}) {
   const reminders = detect(text, at).map(r => {
     const match = previous?.reminders?.find(old => old.phrase === r.phrase && !used.has(old.id));
     if (match) { used.add(match.id); return { ...r, id: match.id, state: match.state, receiptId: match.receiptId }; }
+    if (r.date && r.time && !isRemindConnected()) r.state = 'pending';
     return r;
   });
   const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, ...meta, reminders }] };
@@ -352,6 +352,7 @@ async function draw() {
       button.disabled = true; button.textContent = 'Connecting…';
       try {
         await connectRemind(code);
+        connectRemindTransport(sendReminder);
         $('#remindCode').value = '';
         const sent = await syncPendingReminders();
         toast(sent ? `Remind connected. ${sent} pending reminder${sent === 1 ? '' : 's'} sent.` : 'Voiry is now connected to Remind');
@@ -409,7 +410,7 @@ async function removeLegacyAudio() {
 }
 cfg = await db.getKV('cfg') || {}; theme();
 await removeLegacyAudio();
-try { if (await initialiseRemind()) await syncPendingReminders(); } catch (error) { console.warn('Remind connection will retry later', error); }
+try { if (await initialiseRemind()) { connectRemindTransport(sendReminder); await syncPendingReminders(); } } catch (error) { console.warn('Remind connection will retry later', error); }
 addEventListener('online', () => syncPendingReminders());
 for (const x of await db.all()) if (x.deletedAt < Date.now() - 30 * 864e5) await db.remove(x.id);
 cfg.pin ? lock() : cfg.done ? unlock() : intro();
