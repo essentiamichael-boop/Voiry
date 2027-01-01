@@ -10,15 +10,18 @@ const day = t => new Date(t).toLocaleDateString(undefined, { weekday: 'long', da
 const time = t => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const key = t => new Date(t).toLocaleDateString('en-CA');
 let cfg = {}, locked = true, recording = null, urls = [], mode = 'list', picked = '';
-const bars = '<span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
-// Voiry's listener: its mouth follows the microphone level.
-const face = '<span class="face" aria-hidden="true"><i></i><i></i><b></b></span>';
+const bars = '<span class="bars" aria-hidden="true">' + '<i></i>'.repeat(21) + '</span>';
 let tap = null, shown = null;
 addEventListener('pointerdown', e => tap = { x: e.clientX, y: e.clientY }, true);
 addEventListener('keydown', () => tap = null, true);
 const toast = m => { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(t.t); t.t = setTimeout(() => t.className = '', 2500); };
 const save = () => db.setKV('cfg', cfg);
-const theme = () => { const d = document.documentElement; d.dataset.theme = cfg.theme === 'dark' || (cfg.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; d.dataset.accent = cfg.accent || ''; $('meta[name=theme-color]').content = d.dataset.theme === 'dark' ? '#0F0F13' : '#F5F4F1'; };
+const theme = () => { const d = document.documentElement; d.dataset.theme = cfg.theme === 'dark' || (cfg.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; d.dataset.accent = cfg.accent || ''; $('meta[name=theme-color]').content = d.dataset.theme === 'dark' ? '#131620' : '#F7F2E7'; };
+const toggle = () => '<button type="button" class="icon-btn theme" aria-label="Theme">' + icon('M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z') + icon('M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z') + '</button>';
+addEventListener('click', e => {
+  if (!e.target.closest('.theme')) return;
+  cfg.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; save(); theme();
+});
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cfg.salt + s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const mic = icon('M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3');
@@ -32,7 +35,7 @@ function sheet(html) {
   view.inert = nav.inert = true;
   const panel = layer.firstChild; panel.tabIndex = -1;
   if (tap) { panel.style.setProperty('--x', tap.x + 'px'); panel.style.setProperty('--y', tap.y + 'px'); }
-  queueMicrotask(() => (panel.querySelector('input,select,textarea,button,[tabindex="0"]') || panel).focus());
+  queueMicrotask(() => (panel.querySelector('.pad') ? panel : panel.querySelector('input,select,textarea,button:not(.theme),[tabindex="0"]') || panel).focus());
   return panel;
 }
 // A lifeless copy of the closing screen fades away over the next one.
@@ -66,7 +69,7 @@ const ask = (msg, yes) => new Promise(ok => {
 });
 function pin(title, done, extra = '') {
   let v = '';
-  const s = sheet(`<h1>${title}</h1><p id="dots" aria-live="polite">○ ○ ○ ○</p><p id="err" class="warn" role="alert"></p><div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(n => n === '' ? '<span></span>' : `<button aria-label="${n === '⌫' ? 'Delete' : n}">${n}</button>`).join('')}</div>${extra}`);
+  const s = sheet(`<p class="brand">Voiry</p><h1>${title}</h1><p id="dots" aria-live="polite">○ ○ ○ ○</p><p id="err" class="warn" role="alert"></p><div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(n => n === '' ? '<span></span>' : `<button aria-label="${n === '⌫' ? 'Delete' : n}">${n}</button>`).join('')}</div>${extra}`);
   const draw = () => $('#dots', s).textContent = [0,1,2,3].map(i => i < v.length ? '●' : '○').join(' ');
   const press = async n => {
     if (v.length === 4) return;
@@ -79,7 +82,11 @@ function pin(title, done, extra = '') {
 }
 function intro(i = 0) {
   const p = [['Your thoughts deserve a place.', 'Speak naturally. Voiry captures and organises what you say.'], ['A diary that listens', 'Voiry writes down your words and spots reminders, ready to hand over to Remind.'], ['A private space', 'A PIN guards the app. Device pairing and secure sync arrive with the Voiry service.']][i];
-  const s = sheet(`<div class="wave" aria-hidden="true">${face}</div><h1>${p[0]}</h1><p class="muted">${p[1]}</p><p><button class="primary" id="next">Continue</button></p><button id="skip">Skip</button>`);
+  const art = [
+    '<div class="cover" aria-hidden="true"><span>Voiry</span></div>',
+    '<div class="page-art" aria-hidden="true">' + bars + '<b></b><b></b><b></b></div>',
+    '<div class="lock-art" aria-hidden="true">' + icon('M6 11h12v10H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11M12 15v2') + '</div>'][i];
+  const s = sheet(`<div class="top">${i ? '<p class="brand">Voiry</p>' : '<span></span>'}${toggle()}</div>${art}<h1>${p[0]}</h1><p class="muted">${p[1]}</p><p class="push"><button class="primary" id="next">${i ? 'Continue' : 'Get started'}</button></p><button class="quiet" id="skip">Skip</button>`);
   $('#next', s).onclick = () => i < 2 ? intro(i + 1) : askName();
   $('#skip', s).onclick = askName;
 }
@@ -138,7 +145,7 @@ async function addPart(item, ...args) {
 let starting = false;
 async function speak(item) {
   if (recording || starting) return; starting = true;
-  const s = sheet(`<div class="note-live-head"><div><p class="eyebrow">LIVE NOTE</p><h2 id="note-title">${esc(item.title || (item.type === 'diary' ? 'Today’s diary' : 'Untitled note'))}</h2></div><span class="live-indicator" id="state">● Listening</span></div><div class="note-paper"><textarea id="live-note" class="live-note" aria-label="Your note as you speak" placeholder="Your words will appear here as you speak…" readonly></textarea><p class="live-hint">Your words appear here in real time. You can pause and continue whenever you're ready.</p></div><div class="note-live-tools"><div class="wave" aria-hidden="true">${face}</div><div><p id="clock">00:00:00</p><p class="muted">Recording audio and writing your note</p></div></div><p class="muted note-privacy">Live text may be processed by your browser’s speech service.</p><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="row note-actions"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button>`);
+  const s = sheet(`<div class="note-live-head"><div><p class="eyebrow">LIVE NOTE</p><h2 id="note-title">${esc(item.title || (item.type === 'diary' ? 'Today’s diary' : 'Untitled note'))}</h2></div><span class="live-indicator" id="state">● Listening</span></div><div class="note-paper"><textarea id="live-note" class="live-note" aria-label="Your note as you speak" placeholder="Your words will appear here as you speak…" readonly></textarea></div><div class="note-live-tools"><div class="wave" aria-hidden="true">${bars}</div><p id="clock">00:00:00</p></div><p class="muted note-privacy">Live text may be processed by your browser’s speech service.</p><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="note-bar"><div class="row note-actions"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button></div>`);
   const partId = uid(); let interrupted = false;
   const checkpoint = () => db.setKV('draft', { item, partId, ...recording.r.snapshot() }).catch(() => toast('Storage is full. Tap Done now.'));
   let after;
@@ -191,7 +198,7 @@ async function recover() {
 }
 async function type(item) {
   const slot = 'typed:' + (item.parts.length ? item.id : item.type), old = await db.getKV(slot) || '';
-  const s = sheet(`<h2>Write</h2><textarea aria-label="Your words" autofocus>${esc(old)}</textarea><button class="primary" id="ok">Save</button> <p><button id="x">Cancel</button></p>`);
+  const s = sheet(`<h2>Write</h2><div class="note-paper"><textarea class="live-note" aria-label="Your words" autofocus>${esc(old)}</textarea></div><button class="primary" id="ok">Save</button><button class="quiet" id="x">Cancel</button>`);
   $('textarea', s).oninput = e => db.setKV(slot, e.target.value);
   $('#x', s).onclick = () => { close(); if ($('textarea', s).value) toast('Draft kept'); };
   $('#ok', s).onclick = async e => { const t = $('textarea', s).value.trim(); if (!t) return; e.target.disabled = true; await addPart(item, t); await db.setKV(slot, ''); close(); };
@@ -204,7 +211,7 @@ const preview = x => esc(x.parts.map(p => p.text).join(' ').slice(0, 110) || 'Au
 const sound = x => x.parts.some(p => p.audio) ? ' · ♪ audio' : '';
 let limit = 30;
 const more = l => l.length > limit ? '<button id="older">Show more</button>' : '';
-const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}" class="${sound(x) ? 'voiced' : ''}"><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small><br><b>${esc(x.title || 'Untitled')}</b><br>${preview(x)}</a>`).join('')}</div>${more(l)}`;
+const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><span class="date" aria-hidden="true"><b>${new Date(x.createdAt).getDate()}</b>${new Date(x.createdAt).toLocaleDateString(undefined, { month: 'short' })}</span><span class="text"><strong>${esc(x.title || 'Untitled')}</strong><span class="line">${preview(x)}</span><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small></span></a>`).join('')}</div>${more(l)}`;
 const sticky = l => `<div class="notes">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>${day(x.createdAt)}${sound(x)}</small></a>`).join('')}</div>${more(l)}`;
 
 async function draw() {
@@ -214,17 +221,16 @@ async function draw() {
   const todays = diary.filter(x => key(x.createdAt) === key(Date.now()));
   const reminders = live.flatMap(x => x.parts.flatMap(p => (p.reminders || []).map(r => ({ r, x }))));
   const on = (sel, fn) => view.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset.id, b));
-  const current = route || 'home';
-  const slots = [tabs[0], tabs[1], ['today'], tabs[2], tabs[3]];
-  if (!nav.firstChild) nav.innerHTML = slots.map(([t, d]) => t === 'today' ? `<a href="#today" class="talk" aria-label="Today’s diary">${mic}</a>` : `<a href="#${t}">${icon(d)}<span>${t[0].toUpperCase() + t.slice(1)}</span></a>`).join('');
+  const current = route === 'today' ? 'home' : route || 'home';
+  if (!nav.firstChild) nav.innerHTML = tabs.map(([t, d]) => `<a href="#${t}">${icon(d)}<span>${t[0].toUpperCase() + t.slice(1)}</span></a>`).join('');
   [...nav.children].forEach((a, i) => {
-    if (slots[i][0] === current) { a.setAttribute('aria-current', 'page'); nav.style.setProperty('--i', i); } else a.removeAttribute('aria-current');
+    if (tabs[i][0] === current) { a.setAttribute('aria-current', 'page'); nav.style.setProperty('--i', i); } else a.removeAttribute('aria-current');
   });
-  nav.classList.toggle('away', !slots.some(([t]) => t === current));
-  view.dataset.screen = current;
+  nav.classList.toggle('away', !tabs.some(([t]) => t === current));
+  view.dataset.screen = route || 'home';
 
   if (route === 'today') {
-    view.innerHTML = `<a class="btn" href="#home">Back</a><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><p class="card">What stayed with you today?</p><button class="hero" id="speak"><span class="orb">${mic}</span><span class="label">Start speaking</span>${bars}<span class="buddy" aria-hidden="true">${face}</span></button><button id="type">Type instead</button><h2>Earlier today</h2>${todays.length ? stack(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
+    view.innerHTML = `<div class="top"><a class="btn" href="#home">Back</a>${toggle()}</div><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><div class="page"><p class="hand">What stayed with you today?</p></div><div class="actions"><button class="primary" id="speak">${mic}Start speaking</button><button id="type">Type instead</button></div><h2>Earlier today</h2>${todays.length ? stack(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
     const target = () => todays[0] || fresh('diary');
     $('#speak').onclick = () => speak(target()); $('#type').onclick = () => type(target());
   } else if (route === 'diary') {
@@ -240,12 +246,13 @@ async function draw() {
     $('#voice').onclick = () => speak(fresh('note')); $('#typed').onclick = () => type(fresh('note'));
   } else if (route === 'item') {
     const x = live.find(i => i.id === id); if (!x) return location.hash = 'home';
-    view.innerHTML = `<a class="btn" href="#${x.type === 'note' ? 'notes' : 'diary'}">Back</a><label>Title<input id="title" value="${esc(x.title)}"></label><small>${navigator.onLine ? '' : 'Offline · '}Saved on this device · sync pending</small>` +
+    view.innerHTML = `<div class="top"><a class="btn" href="#${x.type === 'note' ? 'notes' : 'diary'}">Back</a>${toggle()}</div><label class="title">Title<input id="title" value="${esc(x.title)}"></label><small>${navigator.onLine ? '' : 'Offline · '}Saved on this device · sync pending</small>` +
       x.parts.map((p, i) => `<section class="card"><small>${day(p.at)}, ${time(p.at)}</small>${p.interrupted ? '<p class="warn">Interrupted recording. It may be incomplete.</p>' : ''}<textarea data-i="${i}" aria-label="Text">${esc(p.text)}</textarea>${p.audio ? `<audio controls src="${urls[urls.push(URL.createObjectURL(p.audio)) - 1]}"></audio><button class="danger noaudio" data-id="${i}">Delete audio</button>` : ''}` +
         (p.reminders || []).map(r => `<div class="card" data-r="${r.id}"><b class="warn">${status(r)}</b><label>Task<input name="task" value="${esc(r.task)}"></label><label>Date<input type="date" name="date" value="${r.date}"></label><label>Time<input type="time" name="time" value="${r.time}"></label><button class="send">Send to Remind</button> <button class="cancel">${r.cancelled ? 'Restore reminder' : 'Cancel reminder'}</button></div>`).join('') + '</section>').join('') +
       `<div class="row"><button class="primary" id="more">Speak more</button><button id="write">Type more</button><button class="danger" id="del">Delete</button></div>`;
     $('#title').onchange = e => { x.title = e.target.value; db.put(x); };
-    view.querySelectorAll('textarea').forEach(t => t.oninput = () => { x.parts[t.dataset.i].text = t.value; db.put(x).catch(() => toast('Could not save')); });
+    view.querySelectorAll('textarea').forEach(t => { const fit = () => { t.style.height = 'auto'; t.style.height = Math.max(192, t.scrollHeight) + 'px'; }; requestAnimationFrame(fit); });
+    view.querySelectorAll('textarea').forEach(t => t.oninput = () => { x.parts[t.dataset.i].text = t.value; t.style.height = 'auto'; t.style.height = Math.max(192, t.scrollHeight) + 'px'; db.put(x).catch(() => toast('Could not save')); });
     view.querySelectorAll('[data-r] input').forEach(f => f.onchange = async () => { const card = f.closest('[data-r]'), r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === card.dataset.r); r[f.name] = f.value; $('b', card).textContent = status(r); await db.put(x); });
     on('.send', async (_, b) => { const r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === b.closest('[data-r]').dataset.r); b.disabled = true; await send(r); await db.put(x); toast(status(r)); render(); });
     on('.cancel', async (_, b) => { const r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === b.closest('[data-r]').dataset.r); r.cancelled = !r.cancelled; await db.put(x); render(); });
@@ -276,8 +283,7 @@ async function draw() {
     on('.kill', async i => { if (await ask('Delete forever? This can’t be undone.', 'Delete forever')) { await db.remove(i); render(); } });
   } else {
     const h = new Date().getHours();
-    view.innerHTML = `<p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="hero" href="#today"><span class="orb">${mic}</span><span class="label">Start today’s diary</span>${bars}<span class="buddy" aria-hidden="true">${face}</span></a><button id="new">New entry</button><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}<h2>Notes</h2>${sticky(notes.slice(0, 2))}<a class="btn" href="#notes">All notes</a><h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>`;
-    $('#new').onclick = () => speak(fresh('diary'));
+    view.innerHTML = `<div class="top"><p class="brand">Voiry</p>${toggle()}</div><p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="today-page" href="#today"><span class="num" aria-hidden="true">${new Date().getDate()}</span><span class="start">Start today’s diary</span><span class="pen" aria-hidden="true">${mic}</span></a><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}${reminders.length ? `<h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>` : ''}`;
   }
   on('#older', () => { limit += 30; render(); });
   const where = location.hash.slice(1) || 'home';
