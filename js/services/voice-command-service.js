@@ -1,35 +1,74 @@
-// A command only counts when it is the whole utterance, so ordinary sentences are kept as words.
+// Voice commands are recognised only when the whole spoken phrase is an instruction.
+// Natural edits target existing transcript text; they never silently guess a near-match.
 const cut = {
   'backspace': t => t.slice(0, -1),
-  'delete': t => t.replace(/\s*\S+\s*$/, ''),
-  'delete last word': t => t.replace(/\s*\S+\s*$/, ''),
-  'delete last sentence': t => t.replace(/\s*[^.!?\n]+[.!?]*\s*$/, ''),
-  'delete last paragraph': t => { const parts = t.replace(/\s+$/, '').split(/\n\s*\n/); parts.pop(); return parts.join('\n\n'); },
-  'new paragraph': t => t + '\n\n',
-  'new line': t => t + '\n'
+  'delete': t => t.replace(/\\s*\\S+\\s*$/, ''),
+  'delete last word': t => t.replace(/\\s*\\S+\\s*$/, ''),
+  'delete last sentence': t => t.replace(/\\s*[^.!?\\n]+[.!?]*\\s*$/, ''),
+  'delete last paragraph': t => { const parts = t.replace(/\\s+$/, '').split(/\\n\\s*\\n/); parts.pop(); return parts.join('\\n\\n'); },
+  'new paragraph': t => t + '\\n\\n',
+  'new line': t => t + '\\n'
 };
+const clean = value => value.trim().replace(/^[“"']|[”"']$/g, '').trim();
+const locate = (text, target) => {
+  const escaped = clean(target).split(/\\s+/).map(w => w.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')).join('\\\\s+');
+  if (!escaped) return [];
+  return [...text.matchAll(new RegExp(escaped, 'gi'))].map(m => ({ start:m.index, end:m.index + m[0].length }));
+};
+function naturalEdit(said) {
+  const s = said.trim().replace(/[.!?]+$/, '').trim();
+  const remove = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:remove|delete|take out|get rid of)\\s+(.+)$/i)
+    || s.match(/^(?:i want you to|i'd like you to)\\s+(?:remove|delete|take out)\\s+(.+)$/i);
+  if (remove) return 'remove:' + clean(remove[1]);
+  const replace = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:replace|change)\\s+(.+?)\\s+(?:with|to)\\s+(.+)$/i);
+  if (replace) return 'replace:' + clean(replace[1]) + '::' + clean(replace[2]);
+  return '';
+}
 export function session() {
   let text = '', past = [], future = [];
-  const set = v => { past.push(text); future = []; text = v; };
+  const set = v => { if (v === text) return; past.push(text); future = []; text = v; };
+  const removeTarget = target => {
+    const matches = locate(text, target);
+    if (matches.length !== 1) return { ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length };
+    const {start,end}=matches[0];
+    set((text.slice(0,start) + text.slice(end)).replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1').replace(/\\n[ \\t]+/g,'\\n'));
+    return {ok:true};
+  };
+  const replaceTarget = (target, replacement) => {
+    const matches = locate(text, target);
+    if (matches.length !== 1) return {ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length};
+    const {start,end}=matches[0];
+    set(text.slice(0,start) + replacement + text.slice(end));
+    return {ok:true};
+  };
   return {
     get text() { return text; },
     run(c) {
       if (c === 'undo' && past.length) { future.push(text); text = past.pop(); }
       else if (c === 'redo' && future.length) { past.push(text); text = future.pop(); }
+      else if (c.startsWith('remove:')) removeTarget(c.slice(7));
+      else if (c.startsWith('replace:')) { const [target, replacement] = c.slice(8).split('::'); replaceTarget(target, replacement); }
       else if (cut[c]) set(cut[c](text));
       return text;
     },
+    editResult(c) {
+      if (c.startsWith('remove:')) return removeTarget(c.slice(7));
+      if (c.startsWith('replace:')) { const [target, replacement] = c.slice(8).split('::'); return replaceTarget(target, replacement); }
+      return {ok:false,reason:'unknown'};
+    },
     hear(said) {
-      // A command may follow a finished sentence in the same utterance.
-      const mixed = said.trim().match(/^(.+[.!?])\s+([^.!?]+)[.!?]*$/);
-      if (mixed && /^(done|save|undo|redo|new note|backspace|delete|new (line|paragraph)|delete last (word|sentence|paragraph))$/i.test(mixed[2])) { this.hear(mixed[1]); return this.hear(mixed[2]); }
+      const mixed = said.trim().match(/^(.+[.!?])\\s+([^.!?]+)[.!?]*$/);
+      if (mixed && /^(done|save|undo|redo|go back|new note|backspace|delete|new (line|paragraph)|delete last (word|sentence|paragraph))$/i.test(mixed[2])) { this.hear(mixed[1]); return this.hear(mixed[2]); }
       const s = said.trim(), c = s.toLowerCase().replace(/[.!?]+$/, '');
       if (!s) return '';
-      if (['done', 'save', 'new note'].includes(c)) return c;
-      if (c === 'undo' || c === 'redo') { this.run(c); return c; }
+      if (['done','save','new note'].includes(c)) return c;
+      if (c === 'undo' || c === 'go back') { this.run('undo'); return 'undo'; }
+      if (c === 'redo' || c === 'go forward') { this.run('redo'); return 'redo'; }
       if (c === 'delete' || c === 'delete last word' || c === 'delete last sentence' || c === 'delete last paragraph') return c;
       if (cut[c]) { set(cut[c](text)); return c; }
-      set(text + (text && !text.endsWith('\n') ? ' ' : '') + s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.'));
+      const edit = naturalEdit(s);
+      if (edit) return edit;
+      set(text + (text && !text.endsWith('\\n') ? ' ' : '') + s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.'));
       return '';
     }
   };
