@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - "backend/**"
-      - "js/crypto.js"
+      - "js/**"
+      - "service-worker.js"
       - ".github/workflows/voiry-backend.yml"
   pull_request:
     paths:
@@ -26,6 +27,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check browser JavaScript syntax
+        run: find js -name '*.js' -print0 | xargs -0 -n1 node --check && node --check service-worker.js
       - name: Run backend tests
         working-directory: backend
         run: npm test
