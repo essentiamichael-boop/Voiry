@@ -56,3 +56,25 @@ test('queues a reminder when no Remind transport is connected', async () => {
   await send(reminder);
   assert.equal(reminder.state, 'pending');
 });
+
+
+test('extracts a reminder phrased with by and a.m. time', () => {
+  const [reminder] = detect('Remind me to fix a meeting with John by 10 a.m. tomorrow.', now);
+  assert.equal(reminder.task, 'fix a meeting with John');
+  assert.equal(reminder.date, '2027-01-02');
+  assert.equal(reminder.time, '10:00');
+});
+
+test('extracts a next week Thursday reminder using the next calendar week', () => {
+  const [reminder] = detect('Remind me to meet John next week Thursday by 10am.', now);
+  assert.equal(reminder.task, 'meet John');
+  assert.equal(reminder.date, '2027-01-07');
+  assert.equal(reminder.time, '10:00');
+});
+
+test('extracts a same-day reminder automatically', () => {
+  const [reminder] = detect('Remind me to call John today at 10am.', now);
+  assert.equal(reminder.task, 'call John');
+  assert.equal(reminder.date, '2027-01-01');
+  assert.equal(reminder.time, '10:00');
+});
