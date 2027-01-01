@@ -67,8 +67,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
         const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
         if (!phrase) continue;
         if (result.isFinal) {
-          if (confirmationMode) handlePhrase(phrase);
-          else { const command=words.hear(phrase); if (command) onCommand(command); }
+          handlePhrase(phrase);
         } else interim += (interim ? ' ' : '') + phrase;
       }
       if (!confirmationMode) onText([words.text,interim].filter(Boolean).join(' ').trim());
