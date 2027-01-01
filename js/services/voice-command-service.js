@@ -9,15 +9,25 @@ const cut = {
   'new paragraph': t => t + '\n\n',
   'new line': t => t + '\n'
 };
+const punctuation = {
+  'full stop': { key:'full-stop', char:'.' }, 'period': { key:'full-stop', char:'.' }, 'dot': { key:'full-stop', char:'.' },
+  'comma': { key:'comma', char:',' }, 'question mark': { key:'question-mark', char:'?' },
+  'exclamation mark': { key:'exclamation-mark', char:'!' }, 'colon': { key:'colon', char:':' },
+  'semicolon': { key:'semicolon', char:';' }, 'apostrophe': { key:'apostrophe', char:"'" },
+  'quotation mark': { key:'quotation-mark', char:'"' }, 'quote mark': { key:'quotation-mark', char:'"' },
+  'dash': { key:'dash', char:'—' }, 'hyphen': { key:'hyphen', char:'-' },
+  'open bracket': { key:'open-bracket', char:'(' }, 'close bracket': { key:'close-bracket', char:')' }
+};
+const punctuationByKey = Object.fromEntries(Object.values(punctuation).map(p => [p.key, p]));
 const clean = value => value.trim().replace(/^[“"']|[”"']$/g, '').trim();
 const locate = (text, target) => {
   const escaped = clean(target).split(/\s+/).map(w => w.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&')).join('\\s+');
   if (!escaped) return [];
   return [...text.matchAll(new RegExp(escaped, 'gi'))].map(m => ({ start:m.index, end:m.index + m[0].length }));
 };
-function naturalEdit(said) {
+function naturalEdit(said) {\n  const punctuationCommand = s => { const m = s.match(/^(?:please\\s+)?(?:let'?s\\s+|can you\\s+|could you\\s+)?(?:remove|delete|take out)\\s+(?:the\\s+)?(?:last\\s+)?(full stop|period|dot|comma|question mark|exclamation mark|colon|semicolon|apostrophe|quotation mark|quote mark|dash|hyphen|open bracket|close bracket)$/i); if (!m) return ''; const p = punctuation[m[1].toLowerCase()]; return p ? 'remove-punctuation:' + p.key : ''; };
   const s = said.trim().replace(/[.!?]+$/, '').trim();
-  const range = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out)\s+(?:everything|all the words?)\s+from\s+(.+?)\s+to\s+(.+)$/i);
+  const punctuationEdit = punctuationCommand(s);\n  if (punctuationEdit) return punctuationEdit;\n  const range = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out)\s+(?:everything|all the words?)\s+from\s+(.+?)\s+to\s+(.+)$/i);
   if (range) return 'remove-range:' + clean(range[1]) + '::' + clean(range[2]);
   const remove = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out|get rid of)\s+(.+)$/i)
     || s.match(/^(?:i want you to|i'd like you to)\s+(?:remove|delete|take out)\s+(.+)$/i);
@@ -56,6 +66,7 @@ export function session() {
     run(c) {
       if (c === 'undo' && past.length) { future.push(text); text = past.pop(); }
       else if (c === 'redo' && future.length) { past.push(text); text = future.pop(); }
+      else if (c.startsWith('remove-punctuation:')) this.editResult(c);
       else if (c.startsWith('remove-range:')) { const [first,last]=c.slice(13).split('::'); removeRange(first,last); }
       else if (c.startsWith('remove:')) removeTarget(c.slice(7));
       else if (c.startsWith('replace:')) { const [target, replacement] = c.slice(8).split('::'); replaceTarget(target, replacement); }
@@ -63,7 +74,15 @@ export function session() {
       return text;
     },
     editResult(c) {
-      if (c.startsWith('remove-range:')) { const [first,last]=c.slice(13).split('::'); return removeRange(first,last); }
+      if (c.startsWith('remove-punctuation:')) {
+        const p = punctuationByKey[c.slice(18)];
+        if (!p) return {ok:false,reason:'unknown'};
+        const index = text.lastIndexOf(p.char);
+        if (index < 0) return {ok:false,reason:'missing'};
+        set(text.slice(0,index) + text.slice(index + p.char.length));
+        return {ok:true};
+      }
+      if (c.startsWith('remove-punctuation:')) { const p=punctuationByKey[c.slice(18)]; if (!p) return {ok:false,reason:'unknown'}; const index=text.lastIndexOf(p.char); if(index<0) return {ok:false,reason:'missing'}; set(text.slice(0,index)+text.slice(index+1)); return {ok:true}; }\n      if (c.startsWith('remove-range:')) { const [first,last]=c.slice(13).split('::'); return removeRange(first,last); }
       if (c.startsWith('remove:')) return removeTarget(c.slice(7));
       if (c.startsWith('replace:')) { const [target, replacement] = c.slice(8).split('::'); return replaceTarget(target, replacement); }
       return {ok:false,reason:'unknown'};
@@ -76,7 +95,7 @@ export function session() {
       if (['done','save','new note'].includes(c)) return c;
       if (c === 'undo' || c === 'go back') { this.run('undo'); return 'undo'; }
       if (c === 'redo' || c === 'go forward') { this.run('redo'); return 'redo'; }
-      if (c === 'delete' || c === 'delete last word' || c === 'delete last sentence' || c === 'delete last paragraph') return c;
+      const punctuationEdit = naturalEdit(s);\n      if (punctuationEdit) return punctuationEdit;\n      if (c === 'delete' || c === 'delete last word' || c === 'delete last sentence' || c === 'delete last paragraph') return c;
       if (cut[c]) { set(cut[c](text)); return c; }
       const edit = naturalEdit(s);
       if (edit) return edit;
