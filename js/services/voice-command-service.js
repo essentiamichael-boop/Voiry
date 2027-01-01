@@ -2,27 +2,27 @@
 // Natural edits target existing transcript text; they never silently guess a near-match.
 const cut = {
   'backspace': t => t.slice(0, -1),
-  'delete': t => t.replace(/\\s*\\S+\\s*$/, ''),
-  'delete last word': t => t.replace(/\\s*\\S+\\s*$/, ''),
-  'delete last sentence': t => t.replace(/\\s*[^.!?\\n]+[.!?]*\\s*$/, ''),
-  'delete last paragraph': t => { const parts = t.replace(/\\s+$/, '').split(/\\n\\s*\\n/); parts.pop(); return parts.join('\\n\\n'); },
-  'new paragraph': t => t + '\\n\\n',
-  'new line': t => t + '\\n'
+  'delete': t => t.replace(/\s*\S+\s*$/, ''),
+  'delete last word': t => t.replace(/\s*\S+\s*$/, ''),
+  'delete last sentence': t => t.replace(/\s*[^.!?\n]+[.!?]*\s*$/, ''),
+  'delete last paragraph': t => { const parts = t.replace(/\s+$/, '').split(/\n\s*\n/); parts.pop(); return parts.join('\n\n'); },
+  'new paragraph': t => t + '\n\n',
+  'new line': t => t + '\n'
 };
 const clean = value => value.trim().replace(/^[“"']|[”"']$/g, '').trim();
 const locate = (text, target) => {
-  const escaped = clean(target).split(/\\s+/).map(w => w.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')).join('\\\\s+');
+  const escaped = clean(target).split(/\s+/).map(w => w.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&')).join('\\s+');
   if (!escaped) return [];
   return [...text.matchAll(new RegExp(escaped, 'gi'))].map(m => ({ start:m.index, end:m.index + m[0].length }));
 };
 function naturalEdit(said) {
   const s = said.trim().replace(/[.!?]+$/, '').trim();
-  const range = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:remove|delete|take out)\\s+(?:everything|all the words?)\\s+from\\s+(.+?)\\s+to\\s+(.+)$/i);
+  const range = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out)\s+(?:everything|all the words?)\s+from\s+(.+?)\s+to\s+(.+)$/i);
   if (range) return 'remove-range:' + clean(range[1]) + '::' + clean(range[2]);
-  const remove = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:remove|delete|take out|get rid of)\\s+(.+)$/i)
-    || s.match(/^(?:i want you to|i'd like you to)\\s+(?:remove|delete|take out)\\s+(.+)$/i);
+  const remove = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out|get rid of)\s+(.+)$/i)
+    || s.match(/^(?:i want you to|i'd like you to)\s+(?:remove|delete|take out)\s+(.+)$/i);
   if (remove) return 'remove:' + clean(remove[1]);
-  const replace = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:replace|change)\\s+(.+?)\\s+(?:with|to)\\s+(.+)$/i);
+  const replace = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:replace|change)\s+(.+?)\s+(?:with|to)\s+(.+)$/i);
   if (replace) return 'replace:' + clean(replace[1]) + '::' + clean(replace[2]);
   return '';
 }
@@ -33,21 +33,22 @@ export function session() {
     const matches = locate(text, target);
     if (matches.length !== 1) return { ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length };
     const {start,end}=matches[0];
-    set((text.slice(0,start) + text.slice(end)).replace(/^\\s*[,;:]\\s*/, '').replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1').replace(/\\n[ \\t]+/g,'\\n'));
+    set((text.slice(0,start) + text.slice(end)).replace(/^\s*[,;:]\s*/, '').replace(/[ \t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1').replace(/\n[ \t]+/g,'\n'));
     return {ok:true};
   };
   const removeRange = (first, last) => {
     const a = locate(text, first), b = locate(text, last);
     if (a.length !== 1 || b.length !== 1) return {ok:false,reason:(a.length > 1 || b.length > 1) ? 'multiple' : 'missing'};
     if (a[0].start > b[0].start) return {ok:false,reason:'missing'};
-    set((text.slice(0,a[0].start) + text.slice(b[0].end)).replace(/^\\s*[,;:]\\s*/, '').replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1'));
+    set((text.slice(0,a[0].start) + text.slice(b[0].end)).replace(/^\s*[,;:]\s*/, '').replace(/[ \t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1'));
     return {ok:true};
   };
   const replaceTarget = (target, replacement) => {
     const matches = locate(text, target);
     if (matches.length !== 1) return {ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length};
     const {start,end}=matches[0];
-    const insert = start === 0 && replacement ? replacement[0].toUpperCase() + replacement.slice(1) : replacement;\n    set(text.slice(0,start) + insert + text.slice(end));
+    const insert = start === 0 && replacement ? replacement[0].toUpperCase() + replacement.slice(1) : replacement;
+    set(text.slice(0,start) + insert + text.slice(end));
     return {ok:true};
   };
   return {
@@ -68,7 +69,7 @@ export function session() {
       return {ok:false,reason:'unknown'};
     },
     hear(said) {
-      const mixed = said.trim().match(/^(.+[.!?])\\s+([^.!?]+)[.!?]*$/);
+      const mixed = said.trim().match(/^(.+[.!?])\s+([^.!?]+)[.!?]*$/);
       if (mixed && /^(done|save|undo|redo|go back|new note|backspace|delete|new (line|paragraph)|delete last (word|sentence|paragraph))$/i.test(mixed[2])) { this.hear(mixed[1]); return this.hear(mixed[2]); }
       const s = said.trim(), c = s.toLowerCase().replace(/[.!?]+$/, '');
       if (!s) return '';
@@ -79,7 +80,7 @@ export function session() {
       if (cut[c]) { set(cut[c](text)); return c; }
       const edit = naturalEdit(s);
       if (edit) return edit;
-      set(text + (text && !text.endsWith('\\n') ? ' ' : '') + s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.'));
+      set(text + (text && !text.endsWith('\n') ? ' ' : '') + s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.'));
       return '';
     }
   };
