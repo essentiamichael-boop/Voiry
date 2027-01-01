@@ -170,17 +170,17 @@ async function speak(item) {
       catch { toast('Could not save. Still recording'); }
       recording.saving = false; return;
     }
-    if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('replace:')) {
+    if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('remove-punctuation:') || c.startsWith('replace:')) {
       if (pendingVoiceConfirmation) return;
       const box = $('#confirm', s); box.hidden = false;
-      const removing = c.startsWith('remove-range:') ? c.slice(13).replace('::', ' through ') : c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
+      const punctuationNames = { 'full-stop':'full stop', comma:'comma', 'question-mark':'question mark', 'exclamation-mark':'exclamation mark', colon:'colon', semicolon:'semicolon', apostrophe:'apostrophe', 'quotation-mark':'quotation mark', dash:'dash', hyphen:'hyphen', 'open-bracket':'open bracket', 'close-bracket':'close bracket' };\n      const removing = c.startsWith('remove-punctuation:') ? 'the ' + (punctuationNames[c.slice(18)] || 'punctuation mark') : c.startsWith('remove-range:') ? c.slice(13).replace('::', ' through ') : c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
       $('p', box).textContent = (c.startsWith('replace:') ? 'Replace “' + removing + '” with “' + c.slice(8).split('::')[1] + '”?' : 'Remove “' + (c.startsWith('remove:') ? removing : c) + '”?') + ' Say “yes” to confirm or “no” to cancel.';
       const settle = accepted => {
         if (!pendingVoiceConfirmation) return;
         pendingVoiceConfirmation = null;
         recording.r.setConfirmationMode(false);
         if (!accepted) { box.hidden = true; toast('Cancelled. Nothing changed'); return; }
-        const result = c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
+        const result = c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('remove-punctuation:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
         const note = $('#live-note', s);
         if (!result.ok) { $('p', box).textContent = result.reason === 'multiple' ? 'I found that phrase more than once. Please say a little more so I know which one you mean.' : 'I couldn’t find that exact phrase in your note. Nothing was removed.'; box.hidden = false; return; }
         note.value = recording.r.snapshot().text; note.scrollTop = note.scrollHeight; box.hidden = true; toast(c.startsWith('replace:') ? 'Text replaced. Undo is available' : 'Removed. Undo is available');
