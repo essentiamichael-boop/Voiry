@@ -75,8 +75,8 @@ test('new line and new paragraph create formatting breaks', () => {
   voice.hear('First line');
   voice.hear('new line');
   voice.hear('Second line');
-  assert.ok(voice.text.includes('First line.\\nSecond line.'));
+  assert.ok(voice.text.includes('First line.\nSecond line.'));
   voice.hear('new paragraph');
   voice.hear('Third paragraph');
-  assert.ok(voice.text.includes('Second line.\\n\\nThird paragraph.'));
+  assert.ok(voice.text.includes('Second line.\n\nThird paragraph.'));
 });
