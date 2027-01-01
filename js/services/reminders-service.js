@@ -31,7 +31,7 @@ export function detect(text, at = Date.now()) {
       const target = new Date(dateInLagos(at) + 'T12:00:00Z');
       const weekday = days.indexOf(x[2].toLowerCase());
       let offset = (weekday - target.getUTCDay() + 7) % 7;
-      if (x[1].toLowerCase() === 'next week') offset += 7 + (offset === 0 ? 0 : 0);
+      if (x[1].toLowerCase() === 'next week') offset = 7 - ((target.getUTCDay() + 6) % 7) + ((weekday + 6) % 7);
       else if (!offset && x[1].toLowerCase() === 'next') offset = 7;
       target.setUTCDate(target.getUTCDate() + offset);
       date = dateInLagos(target);
