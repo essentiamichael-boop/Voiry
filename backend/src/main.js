@@ -1,11 +1,12 @@
 
 import { createPublicKey, verify as verifySignature } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const DATABASE = process.env.VOIRY_DATABASE_ID || 'voiry_main';
 const TABLES = ['vaults','devices','items','entry_parts','reminders','pairing_codes','sync_changes'];
 const MAX_BODY = 1024 * 1024;
 const MAX_BATCH = 50;
-let executionKey = '';
+const executionContext = new AsyncLocalStorage();
 const now = () => new Date().toISOString();
 const json = (res, status, data) => res.json(data, status);
 const fail = (res, status, code, message) => json(res, status, { ok:false, error:{code,message} });
@@ -15,7 +16,7 @@ const bounded = (v,n) => typeof v === 'string' && v.length > 0 && v.length <= n;
 const api = async (method,path,body) => {
   const endpoint = process.env.APPWRITE_FUNCTION_API_ENDPOINT;
   const project = process.env.APPWRITE_FUNCTION_PROJECT_ID;
-  const key = executionKey;
+  const key = executionContext.getStore();
   if (!endpoint || !project || !key) throw new Error('Function configuration missing');
   const response = await fetch(`${endpoint.replace(/\/$/,'')}${path}`, {
     method,
@@ -43,11 +44,11 @@ async function updateRow(tableId,rowId,data) {
 async function deleteRow(tableId,rowId) {
   return api('DELETE',tablePath(tableId,rowId));
 }
-async function rows(tableId,vaultId,limit=100) {
+async function rows(tableId,vaultId,limit=100,offset=0) {
   const qs=new URLSearchParams();
-  qs.append('queries',JSON.stringify([`equal("vault_id",["${vaultId}"])`,`limit(${limit})`]));
+  qs.append('queries',JSON.stringify([`equal("vault_id",["${vaultId}"])`,`orderAsc("created_at")`,`limit(${limit})`,`offset(${offset})`]));
   const result=await api('GET',`${tablePath(tableId)}?${qs.toString()}`);
-  return result.rows || [];
+  return {rows:result.rows || [],total:result.total || 0};
 }
 export function verifyRequest(headers, rawBody, publicKeyDer) {
   const ts = Number(headers['x-voiry-timestamp']);
@@ -65,9 +66,8 @@ async function authorised(deviceId, vaultId, headers, rawBody) {
   if (!verifyRequest(headers,rawBody,device.public_key)) return null;
   return device;
 }
-export default async ({req,res,log,error}) => {
+async function handle({req,res,log,error}) {
   const headers = Object.fromEntries(Object.entries(req.headers || {}).map(([k,v])=>[k.toLowerCase(),v]));
-  executionKey = headers['x-appwrite-key'] || '';
   if (req.method === 'GET') return json(res,200,{ok:true,service:'voiry-api',version:1});
   if (req.method !== 'POST') return fail(res,405,'method_not_allowed','Use POST.');
   const raw = typeof req.bodyRaw === 'string' ? req.bodyRaw : (typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
@@ -133,8 +133,8 @@ export default async ({req,res,log,error}) => {
     }
     if (action === 'sync.pull') {
       const cursor=Number.isSafeInteger(body.after) && body.after>=0 ? body.after : 0;
-      const changes=await rows('sync_changes',vaultId,100);
-      const ordered=changes.filter(x=>Date.parse(x.created_at)>cursor).sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
+      const page=await rows('sync_changes',vaultId,100,cursor);
+      const ordered=page.rows;
       const result=[];
       for (const c of ordered) {
         const tableId=c.entity_type==='item'?'items':c.entity_type==='entry_part'?'entry_parts':c.entity_type==='reminder'?'reminders':null;
@@ -144,7 +144,7 @@ export default async ({req,res,log,error}) => {
         else result.push({change:c,entity:null});
       }
       await updateRow('devices',deviceId,{last_seen_at:now()});
-      return json(res,200,{ok:true,changes:result,next:ordered.length?Date.parse(ordered.at(-1).created_at):cursor});
+      return json(res,200,{ok:true,changes:result,next:cursor+ordered.length,hasMore:cursor+ordered.length<page.total});
     }
     return fail(res,400,'unknown_action','Unsupported API action.');
   } catch (e) {
@@ -152,4 +152,9 @@ export default async ({req,res,log,error}) => {
     const code=e?.code===409?409:500;
     return fail(res,code,'backend_error',code===409?'A conflicting record already exists.':'The request could not be completed.');
   }
+}
+
+export default async args => {
+  const headers = Object.fromEntries(Object.entries(args.req.headers || {}).map(([k,v])=>[k.toLowerCase(),v]));
+  return executionContext.run(headers['x-appwrite-key'] || '', () => handle(args));
 };
