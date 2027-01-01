@@ -242,9 +242,16 @@ async function speak(item) {
     toast(feedback[c] || (c[0].toUpperCase() + c.slice(1)));
   };
   try {
-    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => { const w = $('.wave', s); if (!w) return; w.style.setProperty('--v', v); clearTimeout(w.quiet); w.quiet = setTimeout(() => w.style.setProperty('--v', 0), 350); }, () => { interrupted = true; finish(); }, command);
+    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => { const w = $('.wave', s); if (!w) return; w.style.setProperty('--v', v); clearTimeout(w.quiet); w.quiet = setTimeout(() => w.style.setProperty('--v', 0), 350); }, () => { interrupted = true; finish(); }, command, text => {
+      if (!recording || recording.busy || !text.trim()) return;
+      recording.writing = (recording.writing || Promise.resolve()).then(async () => {
+        await savePart(item, text, { id: partId, duration: Date.now() - (recording.startedAt || Date.now()), interrupted });
+        const sent = await syncPendingReminders();
+        if (sent) toast(`${sent} reminder${sent === 1 ? '' : 's'} sent to Remind`);
+      }).catch(() => toast('Could not transfer a reminder yet. Voiry will retry when possible.'));
+    });
     const start = Date.now(); let n = 0;
-    recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
+    recording = { r, startedAt: Date.now(), t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
     $('#state', s).textContent = '● Connecting speech service';
     if (!r.supported) { $('#live-note', s).placeholder = 'Live transcription is not supported here. Please type your entry instead.'; $('#note', s).textContent = 'This browser does not support live speech recognition. No audio is being recorded.'; }
     $('#done', s).disabled = false; $('#done', s).onclick = finish;
