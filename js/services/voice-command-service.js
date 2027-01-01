@@ -17,6 +17,8 @@ const locate = (text, target) => {
 };
 function naturalEdit(said) {
   const s = said.trim().replace(/[.!?]+$/, '').trim();
+  const range = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:remove|delete|take out)\\s+(?:everything|all the words?)\\s+from\\s+(.+?)\\s+to\\s+(.+)$/i);
+  if (range) return 'remove-range:' + clean(range[1]) + '::' + clean(range[2]);
   const remove = s.match(/^(?:please\\s+)?(?:(?:let'?s|can you|could you)\\s+)?(?:remove|delete|take out|get rid of)\\s+(.+)$/i)
     || s.match(/^(?:i want you to|i'd like you to)\\s+(?:remove|delete|take out)\\s+(.+)$/i);
   if (remove) return 'remove:' + clean(remove[1]);
@@ -34,6 +36,13 @@ export function session() {
     set((text.slice(0,start) + text.slice(end)).replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1').replace(/\\n[ \\t]+/g,'\\n'));
     return {ok:true};
   };
+  const removeRange = (first, last) => {
+    const a = locate(text, first), b = locate(text, last);
+    if (a.length !== 1 || b.length !== 1) return {ok:false,reason:(a.length > 1 || b.length > 1) ? 'multiple' : 'missing'};
+    if (a[0].start > b[0].start) return {ok:false,reason:'missing'};
+    set((text.slice(0,a[0].start) + text.slice(b[0].end)).replace(/^\\s*[,;:]\\s*/, '').replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1'));
+    return {ok:true};
+  };
   const replaceTarget = (target, replacement) => {
     const matches = locate(text, target);
     if (matches.length !== 1) return {ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length};
@@ -46,12 +55,14 @@ export function session() {
     run(c) {
       if (c === 'undo' && past.length) { future.push(text); text = past.pop(); }
       else if (c === 'redo' && future.length) { past.push(text); text = future.pop(); }
+      else if (c.startsWith('remove-range:')) { const [first,last]=c.slice(13).split('::'); removeRange(first,last); }
       else if (c.startsWith('remove:')) removeTarget(c.slice(7));
       else if (c.startsWith('replace:')) { const [target, replacement] = c.slice(8).split('::'); replaceTarget(target, replacement); }
       else if (cut[c]) set(cut[c](text));
       return text;
     },
     editResult(c) {
+      if (c.startsWith('remove-range:')) { const [first,last]=c.slice(13).split('::'); return removeRange(first,last); }
       if (c.startsWith('remove:')) return removeTarget(c.slice(7));
       if (c.startsWith('replace:')) { const [target, replacement] = c.slice(8).split('::'); return replaceTarget(target, replacement); }
       return {ok:false,reason:'unknown'};
