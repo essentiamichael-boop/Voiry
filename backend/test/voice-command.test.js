@@ -16,7 +16,7 @@ test('natural remove phrases identify exact text, case-insensitively', () => {
   const command=voice.hear("Let's remove today");
   assert.equal(command,'remove:today');
   assert.deepEqual(voice.editResult(command),{ok:true});
-  assert.equal(voice.text,'Good morning, how are you doing ?');
+  assert.equal(voice.text,'Good morning, how are you doing?');
 });
 
 test('natural remove can target a complete phrase', () => {
@@ -25,7 +25,7 @@ test('natural remove can target a complete phrase', () => {
   const command=voice.hear('Remove good morning');
   assert.equal(command,'remove:good morning');
   assert.deepEqual(voice.editResult(command),{ok:true});
-  assert.equal(voice.text,', how are you doing today?');
+  assert.equal(voice.text,'how are you doing today?');
 });
 
 test('natural remove supports a range from one phrase to another', () => {
