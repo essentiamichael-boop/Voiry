@@ -161,6 +161,7 @@ async function speak(item) {
   const command = async c => {
     if (c === 'confirmation-yes' || c === 'confirmation-no') { const resolve = pendingVoiceConfirmation; if (resolve) resolve(c === 'confirmation-yes'); return; }
     if (c === 'speech-listening') { $('#state', s).textContent = '● Listening'; $('#note', s).textContent = ''; return; }
+    if (c === 'confirmation-listening') { $('#state', s).textContent = '● Say yes or no'; return; }
     if (c === 'done') return finish();
     if (c === 'new note') { after = true; return finish(); }
     if (c === 'save') {
