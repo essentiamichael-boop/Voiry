@@ -57,7 +57,13 @@ export async function record(onText, onLevel, onStop, onCommand) {
     run:c=>{words.run(c);onText(words.text);return words.text;},
     async stop() {
       live=false; clearTimeout(restartTimer);
+      const ended = new Promise(resolve => {
+        const previous = sr.onend;
+        sr.onend = () => { previous?.(); resolve(); };
+        setTimeout(resolve, 650);
+      });
       try { sr.stop(); } catch {}
+      await ended;
       return snapshot();
     }
   };
