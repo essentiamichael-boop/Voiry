@@ -157,7 +157,9 @@ async function speak(item) {
       if (after) speak(fresh('note'));
     } catch { $('#state', s).textContent = 'Could not save. Free some storage, then tap Done.'; recording.busy = false; }
   };
+  let pendingVoiceConfirmation = null;
   const command = async c => {
+    if (c === 'confirmation-yes' || c === 'confirmation-no') { const resolve = pendingVoiceConfirmation; if (resolve) resolve(c === 'confirmation-yes'); return; }
     if (c === 'speech-listening') { $('#state', s).textContent = '● Listening'; $('#note', s).textContent = ''; return; }
     if (c === 'done') return finish();
     if (c === 'new note') { after = true; return finish(); }
@@ -169,16 +171,25 @@ async function speak(item) {
       recording.saving = false; return;
     }
     if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('replace:')) {
+      if (pendingVoiceConfirmation) return;
       const box = $('#confirm', s); box.hidden = false;
       const removing = c.startsWith('remove-range:') ? c.slice(13).replace('::', ' through ') : c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
-      $('p', box).textContent = c.startsWith('replace:') ? 'Replace “' + removing + '” with “' + c.slice(8).split('::')[1] + '”?' : 'Remove “' + (c.startsWith('remove:') ? removing : c) + '”?';
-      $('#yes', s).onclick = () => {
+      $('p', box).textContent = (c.startsWith('replace:') ? 'Replace “' + removing + '” with “' + c.slice(8).split('::')[1] + '”?' : 'Remove “' + (c.startsWith('remove:') ? removing : c) + '”?') + ' Say “yes” to confirm or “no” to cancel.';
+      const settle = accepted => {
+        if (!pendingVoiceConfirmation) return;
+        pendingVoiceConfirmation = null;
+        recording.r.setConfirmationMode(false);
+        if (!accepted) { box.hidden = true; toast('Cancelled. Nothing changed'); return; }
         const result = c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
         const note = $('#live-note', s);
-        if (!result.ok) { $('p', box).textContent = result.reason === 'multiple' ? 'I found that phrase more than once. Please say a little more so I know which one you mean.' : 'I couldn’t find that exact phrase in your note. Nothing was removed.'; return; }
+        if (!result.ok) { $('p', box).textContent = result.reason === 'multiple' ? 'I found that phrase more than once. Please say a little more so I know which one you mean.' : 'I couldn’t find that exact phrase in your note. Nothing was removed.'; box.hidden = false; return; }
         note.value = recording.r.snapshot().text; note.scrollTop = note.scrollHeight; box.hidden = true; toast(c.startsWith('replace:') ? 'Text replaced. Undo is available' : 'Removed. Undo is available');
       };
-      $('#no', s).onclick = () => box.hidden = true; return;
+      pendingVoiceConfirmation = settle;
+      recording.r.setConfirmationMode(true);
+      $('#yes', s).onclick = () => settle(true);
+      $('#no', s).onclick = () => settle(false);
+      return;
     }
     if (c.startsWith('no-text')) { $('#state', s).textContent = '● Transcription unavailable'; const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Chrome could not connect to its speech recognition service. Live text is unavailable in this session.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = messages[reason] || ('Live speech recognition stopped' + (reason ? ' (' + reason + ').' : '.')); return; }
     const feedback = {
