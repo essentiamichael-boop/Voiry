@@ -159,6 +159,7 @@ async function speak(item) {
     } catch { $('#state', s).textContent = 'Could not save. Free some storage, then tap Done.'; recording.busy = false; }
   };
   const command = async c => {
+    if (c === 'speech-listening') { $('#state', s).textContent = '● Listening'; $('#note', s).textContent = ''; return; }
     if (c === 'done') return finish();
     if (c === 'new note') { after = true; return finish(); }
     if (c === 'save') {
@@ -173,14 +174,14 @@ async function speak(item) {
       $('#yes', s).onclick = () => { const note = $('#live-note', s); note.value = recording.r.run(c); note.scrollTop = note.scrollHeight; box.hidden = true; toast('Deleted. Undo is available'); };
       $('#no', s).onclick = () => box.hidden = true; return;
     }
-    if (c.startsWith('no-text')) { const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Speech recognition could not reach its online service. Check your internet connection.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = (messages[reason] || 'Live speech recognition stopped' + (reason ? ' (' + reason + ')' : '.')) + ' Audio is still recording.'; return; }
+    if (c.startsWith('no-text')) { $('#state', s).textContent = '● Audio only'; const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Chrome could not connect to its speech recognition service. Audio is recording, but live text is unavailable in this session.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = (messages[reason] || 'Live speech recognition stopped' + (reason ? ' (' + reason + ')' : '.')) + ' Audio is still recording.'; return; }
     toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
   };
   try {
     const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
     const start = Date.now(); let n = 0;
     recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
-    $('#state', s).textContent = '● Recording';
+    $('#state', s).textContent = '● Connecting speech service';
     if (!r.supported) { $('#live-note', s).placeholder = 'Live transcription is unavailable in this browser. Your audio is still recording.'; $('#note', s).textContent = 'Live transcription is unavailable. Audio recording is still active.'; }
     $('#done', s).disabled = false; $('#done', s).onclick = finish;
     recording.checkpoint = checkpoint; $('#keep', s).onclick = () => command('save');
