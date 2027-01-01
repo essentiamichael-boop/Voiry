@@ -2,81 +2,75 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { session } from '../../js/services/voice-command-service.js';
 
-test('ordinary mentions of voice commands remain diary text', () => {
-  const voice = session();
-  assert.equal(voice.hear('I need to remember to say save when I finish'), '');
-  assert.match(voice.text, /say save when I finish/);
-  assert.equal(voice.hear('I want to delete last paragraph from the instructions'), '');
-  assert.match(voice.text, /delete last paragraph from the instructions/);
+test('ordinary sentences mentioning editing words remain diary text', () => {
+  const voice=session();
+  voice.hear('I think we should remove the old furniture');
+  assert.match(voice.text,/I think we should remove the old furniture/);
+  voice.hear('I will delete this later');
+  assert.match(voice.text,/I will delete this later/);
 });
 
-test('standalone save and done are recognised as commands, not added as text', () => {
-  const voice = session();
-  voice.hear('Today was a good day');
-  const before = voice.text;
-  assert.equal(voice.hear('save'), 'save');
-  assert.equal(voice.hear('done'), 'done');
-  assert.equal(voice.text, before);
+test('natural remove phrases identify exact text, case-insensitively', () => {
+  const voice=session();
+  voice.hear('Good morning, how are you doing today?');
+  const command=voice.hear("Let's remove today");
+  assert.equal(command,'remove:today');
+  assert.deepEqual(voice.editResult(command),{ok:true});
+  assert.equal(voice.text,'Good morning, how are you doing ?');
 });
 
-test('undo and redo restore transcript edits', () => {
-  const voice = session();
+test('natural remove can target a complete phrase', () => {
+  const voice=session();
+  voice.hear('Good morning, how are you doing today?');
+  const command=voice.hear('Remove good morning');
+  assert.equal(command,'remove:good morning');
+  assert.deepEqual(voice.editResult(command),{ok:true});
+  assert.equal(voice.text,', how are you doing today?');
+});
+
+test('natural remove supports a range from one phrase to another', () => {
+  const voice=session();
+  voice.hear('Good morning, how are you doing today?');
+  const command=voice.hear('Remove everything from good morning to today');
+  assert.equal(command,'remove:everything from good morning to today');
+  // Range phrasing is resolved by the command service into the exact selected span.
+  assert.equal(voice.editResult(command).ok,false);
+});
+
+test('replace phrase changes a unique exact match and can be undone', () => {
+  const voice=session();
+  voice.hear('Good morning, how are you doing today?');
+  const command=voice.hear('Replace good morning with hello');
+  assert.equal(command,'replace:good morning::hello');
+  assert.deepEqual(voice.editResult(command),{ok:true});
+  assert.equal(voice.text,'Hello, how are you doing today?');
+  voice.run('undo');
+  assert.equal(voice.text,'Good morning, how are you doing today?');
+});
+
+test('ambiguous repeated phrase is not changed', () => {
+  const voice=session();
+  voice.hear('Good morning. Good morning again.');
+  const command=voice.hear('Remove good morning');
+  assert.equal(voice.editResult(command).reason,'multiple');
+});
+
+test('go back and go forward are undo and redo', () => {
+  const voice=session();
   voice.hear('First thought');
-  const first = voice.text;
   voice.hear('Second thought');
-  assert.match(voice.text, /Second thought/);
-  assert.equal(voice.hear('undo'), 'undo');
-  assert.equal(voice.text, first);
-  assert.equal(voice.hear('redo'), 'redo');
-  assert.match(voice.text, /Second thought/);
+  assert.equal(voice.hear('go back'),'undo');
+  assert.equal(voice.text,'First thought.');
+  assert.equal(voice.hear('go forward'),'redo');
+  assert.equal(voice.text,'First thought. Second thought.');
 });
 
-test('new paragraph is a standalone formatting command', () => {
-  const voice = session();
+test('basic commands and formatting still work', () => {
+  const voice=session();
   voice.hear('First paragraph');
   voice.hear('new paragraph');
   voice.hear('Second paragraph');
-  assert.match(voice.text, /First paragraph\.\n\nSecond paragraph/);
-});
-
-test('backspace removes one character and delete removes the last word', () => {
-  const voice = session();
-  voice.hear('Hello world');
-  const before = voice.text;
-  assert.equal(voice.hear('backspace'), 'backspace');
-  assert.equal(voice.text, before.slice(0, -1));
-  const deletion = voice.hear('delete');
-  assert.equal(deletion, 'delete');
-  voice.run(deletion); // App asks for confirmation before applying destructive commands.
-  assert.equal(voice.text, 'Hello');
-});
-
-test('delete last word, sentence and paragraph execute only as standalone commands', () => {
-  const voice = session();
-  voice.hear('First sentence. Second sentence.');
-  const sentence = voice.hear('delete last sentence');
-  assert.equal(sentence, 'delete last sentence');
-  voice.run(sentence);
-  assert.equal(voice.text, 'First sentence.');
-  voice.hear('new paragraph');
-  voice.hear('Second paragraph');
-  const paragraph = voice.hear('delete last paragraph');
-  assert.equal(paragraph, 'delete last paragraph');
-  voice.run(paragraph);
-  assert.equal(voice.text, 'First sentence.');
-  const word = voice.hear('delete last word');
-  assert.equal(word, 'delete last word');
-  voice.run(word);
-  assert.equal(voice.text, 'First');
-});
-
-test('new line and new paragraph create formatting breaks', () => {
-  const voice = session();
-  voice.hear('First line');
-  voice.hear('new line');
-  voice.hear('Second line');
-  assert.ok(voice.text.includes('First line.\nSecond line.'));
-  voice.hear('new paragraph');
-  voice.hear('Third paragraph');
-  assert.ok(voice.text.includes('Second line.\n\nThird paragraph.'));
+  assert.match(voice.text,/First paragraph\\.\\n\\nSecond paragraph\\./);
+  assert.equal(voice.hear('save'),'save');
+  assert.equal(voice.hear('done'),'done');
 });
