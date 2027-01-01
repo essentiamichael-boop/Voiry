@@ -81,7 +81,7 @@ function pin(title, done, extra = '') {
   return s;
 }
 function intro(i = 0) {
-  const p = [['Your thoughts deserve a place.', 'Speak naturally. Voiry captures and organises what you say.'], ['A diary that listens', 'Voiry writes down your words and spots reminders, ready to hand over to Remind.'], ['A private space', 'A PIN guards the app. Device pairing and secure sync arrive with the Voiry service.']][i];
+  const p = [['Your thoughts deserve a place.', 'Speak naturally. Voiry turns your speech into written entries.'], ['A diary that listens', 'Voiry writes down your words and spots reminders, ready to hand over to Remind.'], ['A private space', 'A PIN guards the app. Device pairing and secure sync arrive with the Voiry service.']][i];
   const art = [
     '<div class="cover" aria-hidden="true"><span>Voiry</span></div>',
     '<div class="page-art" aria-hidden="true">' + bars + '<b></b><b></b><b></b></div>',
@@ -152,9 +152,9 @@ async function speak(item) {
   const finish = async () => {
     if (!recording || recording.busy) return; recording.busy = true; $('#state', s).textContent = 'Saving';
     clearInterval(recording.t); await recording.writing?.catch(() => {});
-    const { text, raw, duration } = recording.result ||= await recording.r.stop();
+    const { text, duration } = recording.result ||= await recording.r.stop();
     try {
-      await addPart(item, text, { id: partId, raw, duration, interrupted }); await db.setKV('draft', null); recording = null; close();
+      await addPart(item, text, { id: partId, duration, interrupted }); await db.setKV('draft', null); recording = null; close();
       if (after) speak(fresh('note'));
     } catch { $('#state', s).textContent = 'Could not save. Free some storage, then tap Done.'; recording.busy = false; }
   };
@@ -164,8 +164,8 @@ async function speak(item) {
     if (c === 'new note') { after = true; return finish(); }
     if (c === 'save') {
       if (recording.saving || recording.busy) return; recording.saving = true;
-      const { text, raw, duration } = recording.r.snapshot();
-      try { await (recording.writing = savePart(item, text, { id: partId, raw, duration })); await checkpoint(); toast('Saved. Still recording'); }
+      const { text, duration } = recording.r.snapshot();
+      try { await (recording.writing = savePart(item, text, { id: partId, duration })); await checkpoint(); toast('Saved. Still recording'); }
       catch { toast('Could not save. Still recording'); }
       recording.saving = false; return;
     }
@@ -194,7 +194,7 @@ async function speak(item) {
 async function recover() {
   const d = await db.getKV('draft'); if (!d) return;
   const item = await db.get(d.item.id) || d.item;
-  await addPart(item, d.text, { id: d.partId, raw: d.raw, duration: d.duration, interrupted: true });
+  await addPart(item, d.text, { id: d.partId, duration: d.duration, interrupted: true });
   await db.setKV('draft', null); toast('Recovered an interrupted draft');
 }
 async function type(item) {
@@ -306,7 +306,7 @@ async function removeLegacyAudio() {
   for (const item of await db.all()) {
     let changed = false;
     for (const part of item.parts || []) {
-      for (const field of ['audio', 'mime', 'size']) {
+      for (const field of ['audio', 'mime', 'size', 'raw']) {
         if (field in part) { delete part[field]; changed = true; }
       }
     }
@@ -314,9 +314,9 @@ async function removeLegacyAudio() {
   }
   const draft = await db.getKV('draft');
   if (draft) {
-    delete draft.audio;
+    delete draft.audio; delete draft.raw;
     for (const part of draft.item?.parts || []) {
-      delete part.audio; delete part.mime; delete part.size;
+      delete part.audio; delete part.mime; delete part.size; delete part.raw;
     }
     await db.setKV('draft', draft);
   }
