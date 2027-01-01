@@ -38,3 +38,37 @@ test('new paragraph is a standalone formatting command', () => {
   voice.hear('Second paragraph');
   assert.match(voice.text, /First paragraph\.\n\nSecond paragraph/);
 });
+
+test('backspace removes one character and delete removes the last word', () => {
+  const voice = session();
+  voice.hear('Hello world');
+  const before = voice.text;
+  assert.equal(voice.hear('backspace'), 'backspace');
+  assert.equal(voice.text, before.slice(0, -1));
+  assert.equal(voice.hear('delete'), 'delete');
+  assert.equal(voice.text, 'Hello');
+});
+
+test('delete last word, sentence and paragraph execute only as standalone commands', () => {
+  const voice = session();
+  voice.hear('First sentence. Second sentence.');
+  assert.equal(voice.hear('delete last sentence'), 'delete last sentence');
+  assert.equal(voice.text, 'First sentence.');
+  voice.hear('new paragraph');
+  voice.hear('Second paragraph');
+  assert.equal(voice.hear('delete last paragraph'), 'delete last paragraph');
+  assert.equal(voice.text, 'First sentence.');
+  assert.equal(voice.hear('delete last word'), 'delete last word');
+  assert.equal(voice.text, 'First');
+});
+
+test('new line and new paragraph create formatting breaks', () => {
+  const voice = session();
+  voice.hear('First line');
+  voice.hear('new line');
+  voice.hear('Second line');
+  assert.match(voice.text, /First line\\.\\nSecond line/);
+  voice.hear('new paragraph');
+  voice.hear('Third paragraph');
+  assert.match(voice.text, /Second line\\.\\n\\nThird paragraph/);
+});
