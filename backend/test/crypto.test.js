@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { verifyRequest } from '../src/main.js';
-import { createVaultKey, createRecoveryKey, wrapVaultKey, unwrapVaultKey, encryptJson, decryptJson, createDeviceIdentity, signRequest } from '../../voiry_work/voiry/js/crypto.js';
+import { createVaultKey, createRecoveryKey, wrapVaultKey, unwrapVaultKey, encryptJson, decryptJson, createDeviceIdentity, signRequest } from '../../js/crypto.js';
 
 test('recovery envelope restores the vault key and rejects wrong recovery key', async () => {
   const vault = await createVaultKey();
