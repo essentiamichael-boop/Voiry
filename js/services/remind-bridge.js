@@ -37,13 +37,17 @@ export async function initialiseRemind() {
   if (localStorage.getItem(LINKED_KEY) !== '1') return false;
   try {
     await getAccount().get();
-    await getAccount().createJWT({ duration: 3600 });
     ready = true;
     return true;
-  } catch {
-    ready = false;
-    localStorage.removeItem(LINKED_KEY);
-    return false;
+  } catch (error) {
+    if (error?.code === 401 || error?.type === 'user_unauthorized') {
+      ready = false;
+      localStorage.removeItem(LINKED_KEY);
+      return false;
+    }
+    // Keep the pairing during temporary network failures; queued reminders retry when online.
+    ready = true;
+    return true;
   }
 }
 export function isRemindConnected() { return ready; }
