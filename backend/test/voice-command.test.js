@@ -70,7 +70,28 @@ test('basic commands and formatting still work', () => {
   voice.hear('First paragraph');
   voice.hear('new paragraph');
   voice.hear('Second paragraph');
-  assert.ok(voice.text.includes('First paragraph.\\n\\nSecond paragraph.'));
+  assert.ok(voice.text.includes('First paragraph.\n\nSecond paragraph.'));
   assert.equal(voice.hear('save'),'save');
   assert.equal(voice.hear('done'),'done');
+});
+
+
+test('remove punctuation by its spoken name and undo the change', () => {
+  const voice = session();
+  voice.hear('This is a test.');
+  const command = voice.hear('Remove full stop');
+  assert.equal(command, 'remove-punctuation:full-stop');
+  assert.deepEqual(voice.editResult(command), { ok:true });
+  assert.equal(voice.text, 'This is a test');
+  voice.run('undo');
+  assert.equal(voice.text, 'This is a test.');
+});
+
+test('remove the last requested punctuation mark only', () => {
+  const voice = session();
+  voice.hear('Wait, really, yes!');
+  const command = voice.hear('Remove comma');
+  assert.equal(command, 'remove-punctuation:comma');
+  assert.deepEqual(voice.editResult(command), { ok:true });
+  assert.equal(voice.text, 'Wait, really yes!');
 });
