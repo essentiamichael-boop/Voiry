@@ -11,10 +11,14 @@ export async function record(onText, onLevel, onStop, onCommand) {
   const android = /android/i.test(navigator.userAgent);
   // Words still "in progress" must never be lost when the browser ends a listening turn.
   const handlePhrase = value => {
-    const spoken = value.trim().toLowerCase().replace(/[.!?,]+$/g, '').trim();
+    const spoken = value.trim().toLowerCase()
+      .replace(/[“”"]/g, '')
+      .replace(/[.!?,]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (confirmationMode) {
-      if (/^(yes|yeah|yep|confirm|do it|okay|ok)$/.test(spoken)) onCommand('confirmation-yes');
-      else if (/^(no|nope|cancel|keep it|leave it)$/.test(spoken)) onCommand('confirmation-no');
+      if (/^(yes|yeah|yep|yup|confirm|confirmed|do it|okay|ok|that's right|that is right|correct|yes please)$/.test(spoken)) onCommand('confirmation-yes');
+      else if (/^(no|nope|cancel|keep it|leave it|no thanks|no thank you|that's wrong|that is wrong)$/.test(spoken)) onCommand('confirmation-no');
       return;
     }
     const command = words.hear(value);
@@ -67,7 +71,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
           else { const command=words.hear(phrase); if (command) onCommand(command); }
         } else interim += (interim ? ' ' : '') + phrase;
       }
-      onText([words.text,interim].filter(Boolean).join(' ').trim());
+      if (!confirmationMode) onText([words.text,interim].filter(Boolean).join(' ').trim());
     };
     sr.onerror = e => {
       if (!live || e.error==='no-speech' || e.error==='aborted') return;
@@ -105,7 +109,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
     snapshot,
     run:c=>{words.run(c);onText(words.text);return words.text;},
     editResult:c=>{const result=words.editResult(c);onText(words.text);return result;},
-    setConfirmationMode:v=>{confirmationMode=!!v;},
+    setConfirmationMode:v=>{confirmationMode=!!v; interim=''; if (confirmationMode) onCommand('confirmation-listening'); },
     async stop() {
       live=false; ending=true; clearTimeout(restartTimer);
       const ended = new Promise(resolve => {
