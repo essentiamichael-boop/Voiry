@@ -24,5 +24,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          if git diff --cached --quiet; then echo "No source changes to import"; exit 0; fi
           git commit -m "Import verified Voiry V4 source"
           git push
