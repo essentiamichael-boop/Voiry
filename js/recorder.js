@@ -1,14 +1,41 @@
 // Live speech-to-text only. Voiry never captures or stores microphone audio.
 import { session, answerOf, isPunctuationCommand } from './services/voice-command-service.js';
 
+// Android Chrome, left listening continuously, sends each new guess as another "final" result:
+// "I", "I went", "I went home". Keep only the latest version of each phrase.
+const bare = t => t.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, '').split(/\s+/).filter(Boolean);
+function fold(results, written) {
+  const kept = [];
+  let count = 0; // words before the newest kept phrase
+  for (const result of results) {
+    const text = result[0]?.transcript?.trim() || '';
+    if (!text) continue;
+    const now = bare(text), last = kept.length ? bare(kept[kept.length - 1]) : null;
+    if (last) {
+      const same = last.filter((w, i) => now[i] === w).length;
+      const grows = same === last.length;
+      // A phrase already written into the note is only replaced by a longer or confirmed copy of itself.
+      const sealed = count + last.length <= written;
+      const confirmed = result.isFinal && result[0].confidence > 0;
+      const revises = now[0] === last[0] && same * 2 >= last.length && (!sealed || confirmed);
+      if (grows || revises) { kept[kept.length - 1] = text; continue; }
+      if (!sealed && now.every((w, i) => last[i] === w)) continue;
+      count += last.length;
+    }
+    kept.push(text);
+  }
+  return kept.join(' ').split(/\s+/).filter(Boolean);
+}
+
 export async function record(onText, onLevel, onStop, onCommand) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const words = session(), start = Date.now();
   const locales = ['en-NG', 'en-GB', 'en-US'];
   let localeIndex = 0, live = true, sr, restartTimer, fatal = false;
   let netErrors = 0, interim = '', ending = false, confirmationMode = false, answered = false;
-  let spokeAt = 0, finishedAt = 0;
-  // Android Chrome repeats words in continuous mode, so it listens one phrase at a time there.
+  let spokeAt = 0, finishedAt = 0, heardAt = 0;
+  let heard = 0, written = 0, settleTimer;
+  // Android stays listening too, so no words fall into the gap between restarts; repeats are folded away.
   const android = /android/i.test(navigator.userAgent);
   // Words still "in progress" must never be lost when the browser ends a listening turn.
   const handlePhrase = value => {
@@ -23,13 +50,15 @@ export async function record(onText, onLevel, onStop, onCommand) {
     }
     // The length of the pause before this phrase helps choose between a comma and a full stop.
     const gap = finishedAt && spokeAt ? spokeAt - finishedAt : Infinity;
-    finishedAt = Date.now(); spokeAt = 0;
+    finishedAt = heardAt || Date.now(); spokeAt = 0;
     const command = words.hear(value, { gap });
     onText(words.text);
     if (command) onCommand(command);
   };
   const commit = () => {
+    clearTimeout(settleTimer);
     if (!interim) return;
+    written = heard;
     const value = interim; interim = '';
     handlePhrase(value);
   };
@@ -57,17 +86,29 @@ export async function record(onText, onLevel, onStop, onCommand) {
   };
   try {
     sr = new SR();
-    sr.continuous = !android;
+    sr.continuous = true;
     sr.interimResults = true;
     sr.maxAlternatives = 3;
     sr.lang = locales[localeIndex];
-    sr.onstart = () => { answered = false; onCommand(confirmationMode ? 'confirmation-listening' : 'speech-listening'); };
+    sr.onstart = () => { answered = false; heard = written = 0; onCommand(confirmationMode ? 'confirmation-listening' : 'speech-listening'); };
     sr.onresult = e => {
       if (answered) return;
       netErrors = 0;
       interim = '';
       onLevel(1);
-      spokeAt ||= Date.now();
+      heardAt = Date.now();
+      spokeAt ||= heardAt;
+      if (android) {
+        const all = fold(e.results, written), last = e.results[e.results.length - 1];
+        heard = all.length;
+        interim = all.slice(written).join(' ');
+        clearTimeout(settleTimer);
+        // Write the phrase once it is confirmed, an answer is clear, or you stop for a moment.
+        if ((last.isFinal && last[0].confidence > 0) || (confirmationMode && answerOf(interim))) commit();
+        else settleTimer = setTimeout(commit, 900);
+        if (!confirmationMode) onText([words.text, interim].filter(Boolean).join(' ').trim());
+        return;
+      }
       // Answer as soon as "yes" or "no" is heard, without waiting for the browser to finalise it.
       if (confirmationMode) {
         interim = [...e.results].slice(e.resultIndex).map(x => x[0]?.transcript?.trim()).filter(Boolean).join(' ');
