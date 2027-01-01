@@ -70,7 +70,7 @@ test('basic commands and formatting still work', () => {
   voice.hear('First paragraph');
   voice.hear('new paragraph');
   voice.hear('Second paragraph');
-  assert.match(voice.text,/First paragraph\\.\\n\\nSecond paragraph\\./);
+  assert.ok(voice.text.includes('First paragraph.\\n\\nSecond paragraph.'));
   assert.equal(voice.hear('save'),'save');
   assert.equal(voice.hear('done'),'done');
 });
