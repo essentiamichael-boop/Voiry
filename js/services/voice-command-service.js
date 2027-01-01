@@ -33,7 +33,7 @@ export function session() {
     const matches = locate(text, target);
     if (matches.length !== 1) return { ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length };
     const {start,end}=matches[0];
-    set((text.slice(0,start) + text.slice(end)).replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1').replace(/\\n[ \\t]+/g,'\\n'));
+    set((text.slice(0,start) + text.slice(end)).replace(/^\\s*[,;:]\\s*/, '').replace(/[ \\t]{2,}/g,' ').replace(/ +([,.!?])/g,'$1').replace(/\\n[ \\t]+/g,'\\n'));
     return {ok:true};
   };
   const removeRange = (first, last) => {
@@ -47,7 +47,7 @@ export function session() {
     const matches = locate(text, target);
     if (matches.length !== 1) return {ok:false, reason:matches.length ? 'multiple' : 'missing', count:matches.length};
     const {start,end}=matches[0];
-    set(text.slice(0,start) + replacement + text.slice(end));
+    const insert = start === 0 && replacement ? replacement[0].toUpperCase() + replacement.slice(1) : replacement;\n    set(text.slice(0,start) + insert + text.slice(end));
     return {ok:true};
   };
   return {
