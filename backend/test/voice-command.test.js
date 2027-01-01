@@ -32,9 +32,9 @@ test('natural remove supports a range from one phrase to another', () => {
   const voice=session();
   voice.hear('Good morning, how are you doing today?');
   const command=voice.hear('Remove everything from good morning to today');
-  assert.equal(command,'remove:everything from good morning to today');
-  // Range phrasing is resolved by the command service into the exact selected span.
-  assert.equal(voice.editResult(command).ok,false);
+  assert.equal(command,'remove-range:good morning::today');
+  assert.deepEqual(voice.editResult(command),{ok:true});
+  assert.equal(voice.text,'?');
 });
 
 test('replace phrase changes a unique exact match and can be undone', () => {
