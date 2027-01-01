@@ -141,7 +141,7 @@ async function savePart(item, text, meta = {}) {
   const reminders = detect(text, at).map(r => {
     const match = previous?.reminders?.find(old => old.phrase === r.phrase && !used.has(old.id));
     if (match) { used.add(match.id); return { ...r, id: match.id, state: match.state, receiptId: match.receiptId }; }
-    if (r.date && r.time && !isRemindConnected()) r.state = 'pending';
+    if (r.date && r.time && (!isRemindConnected() || !navigator.onLine)) r.state = 'pending';
     return r;
   });
   const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, ...meta, reminders }] };
