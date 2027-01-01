@@ -46,7 +46,9 @@ export async function record(onText, onLevel, onStop, onCommand) {
       sr.continuous = true;
       sr.interimResults = true;
       sr.maxAlternatives = 1;
-      sr.lang = navigator.language || 'en-US';
+      // Chrome's Android speech service may reject regional device tags such as en-NG.
+      // Use a widely supported English locale for the first reliable pass.
+      sr.lang = 'en-US';
 
       sr.onresult = e => {
         interim = '';
@@ -70,7 +72,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
         const permanent = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error);
         if (permanent) {
           fatal = true;
-          onCommand('no-text');
+          onCommand('no-text:' + e.error);
         }
         // Network/no-speech errors can be temporary; let onend restart recognition.
       };
@@ -85,7 +87,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
             // A browser may still be winding down. Retry once its state settles.
             restartTimer = setTimeout(() => {
               if (live && !fatal) {
-                try { sr.start(); } catch { fatal = true; onCommand('no-text'); }
+                try { sr.start(); } catch { fatal = true; onCommand('no-text: start-failed'); }
               }
             }, 700);
           }
