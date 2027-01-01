@@ -67,7 +67,7 @@ function lagosIso(date, time) {
 export async function sendReminder(reminder) {
   if (!ready) throw new Error('Connect Voiry to Remind first.');
   const payload = {
-    id: reminder.id,
+    id: reminder.idempotencyKey,
     title: String(reminder.task || '').trim().slice(0, 150),
     description: 'Created from Voiry voice diary.',
     scheduled_at: lagosIso(reminder.date, reminder.time),
