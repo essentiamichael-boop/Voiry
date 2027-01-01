@@ -1,7 +1,9 @@
 import * as db from './store.js';
 import { selection } from './select.js';
 import { record, listenForAnswer } from './recorder.js';
-import { detect, status, send } from './services/reminders-service.js';
+import { detect, status, send, connect as connectRemindTransport } from './services/reminders-service.js';
+import { initialiseRemind, connectRemind, isRemindConnected, sendReminder } from './services/remind-bridge.js';
+connectRemindTransport(sendReminder);
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view'), nav = $('#nav'), layer = $('#layer');
@@ -135,11 +137,40 @@ function titleFrom(text) {
 async function savePart(item, text, meta = {}) {
   const at = Date.now() - (meta.duration || 0);
   const partId = meta.id || uid();
-  const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, ...meta, reminders: detect(text, at) }] };
+  const previous = item.parts.find(p => p.id === partId);
+  const used = new Set();
+  const reminders = detect(text, at).map(r => {
+    const match = previous?.reminders?.find(old => old.phrase === r.phrase && !used.has(old.id));
+    if (match) { used.add(match.id); return { ...r, id: match.id, state: match.state, receiptId: match.receiptId }; }
+    return r;
+  });
+  const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, ...meta, reminders }] };
   await db.put(next); Object.assign(item, next);
 }
+async function syncPendingReminders() {
+  if (!isRemindConnected() || !navigator.onLine) return 0;
+  let sent = 0;
+  for (const item of await db.all()) {
+    if (item.deletedAt) continue;
+    let changed = false;
+    for (const part of item.parts || []) {
+      for (const reminder of part.reminders || []) {
+        if (reminder.cancelled || reminder.receiptId || !(reminder.task && reminder.date && reminder.time)) continue;
+        await send(reminder);
+        changed = true;
+        if (reminder.receiptId) sent++;
+      }
+    }
+    if (changed) await db.put(item);
+  }
+  return sent;
+}
+
 async function addPart(item, ...args) {
-  await savePart(item, ...args); location.hash = 'item/' + item.id; render(); toast('Saved on this device');
+  await savePart(item, ...args);
+  const sent = await syncPendingReminders();
+  location.hash = 'item/' + item.id; render();
+  toast(sent ? `Saved. ${sent} reminder${sent === 1 ? '' : 's'} sent to Remind` : 'Saved on this device');
 }
 let starting = false;
 async function speak(item) {
@@ -310,12 +341,26 @@ async function draw() {
     $('#q').focus();
   } else if (route === 'settings') {
     const opt = (k, list) => `<select id="${k}">${list.map(([v, n]) => `<option value="${v}" ${String(cfg[k] ?? '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
-    view.innerHTML = head('Settings') + `<section class="group"><h2>Personalisation</h2><label>Display name<input id="name" value="${esc(cfg.name)}"></label><label>Theme${opt('theme', [['', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</label><label>Accent${opt('accent', [['', 'Amber'], ['plum', 'Plum'], ['forest', 'Forest'], ['ocean', 'Ocean']])}</label></section><section class="group"><h2>Privacy and security</h2><label>Lock after${opt('idle', [['1', '1 minute'], ['', '5 minutes'], ['15', '15 minutes']])}</label><div class="row"><button id="lock">Lock now</button><button id="change">${cfg.pin ? 'Change PIN' : 'Set PIN'}</button>${cfg.pin ? '<button id="recq">Recovery question</button><button id="off">Turn off PIN</button>' : ''}</div></section><section class="group"><h2>Sync, devices and Remind</h2><p class="card">Not connected yet. Your content is stored only on this device, so clearing browser data removes it.</p></section><section class="group"><h2>Storage</h2><a class="btn" href="#deleted">Recently Deleted</a></section><section class="group"><h2>About</h2><p>Voiry 0.4, development build</p></section>`;
+    view.innerHTML = head('Settings') + `<section class="group"><h2>Personalisation</h2><label>Display name<input id="name" value="${esc(cfg.name)}"></label><label>Theme${opt('theme', [['', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</label><label>Accent${opt('accent', [['', 'Amber'], ['plum', 'Plum'], ['forest', 'Forest'], ['ocean', 'Ocean']])}</label></section><section class="group"><h2>Privacy and security</h2><label>Lock after${opt('idle', [['1', '1 minute'], ['', '5 minutes'], ['15', '15 minutes']])}</label><div class="row"><button id="lock">Lock now</button><button id="change">${cfg.pin ? 'Change PIN' : 'Set PIN'}</button>${cfg.pin ? '<button id="recq">Recovery question</button><button id="off">Turn off PIN</button>' : ''}</div></section><section class="group"><h2>Connect to Remind</h2><p class="card" id="remindConnectionStatus">${isRemindConnected() ? 'Connected. Complete voice reminders will be sent to your Remind account.' : 'Connect Voiry to your existing Remind account. In Remind, open Settings and generate a linking code, then enter it here.'}</p><a class="btn" href="https://essentiamichael-boop.github.io/remind-app/#settings" target="_blank" rel="noopener">Open Remind settings</a><label>12-character linking code<input id="remindCode" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter code from Remind" ${isRemindConnected() ? 'disabled' : ''}></label><button class="primary" id="connectRemind" ${isRemindConnected() ? 'disabled' : ''}>${isRemindConnected() ? 'Remind connected' : 'Connect Remind'}</button></section><section class="group"><h2>Storage</h2><a class="btn" href="#deleted">Recently Deleted</a></section><section class="group"><h2>About</h2><p>Voiry 0.4, development build</p></section>`;
     view.querySelectorAll('input,select').forEach(f => f.onchange = () => { cfg[f.id] = f.value; save(); theme(); toast('Saved'); });
     $('#lock').onclick = lock;
     const saved = async m => { await save(); close(); render(); toast(m); };
     $('#change').onclick = () => verify(() => newPin(cfg.a ? () => saved('PIN saved') : recovery));
     if (cfg.pin) { $('#recq').onclick = () => verify(recovery); $('#off').onclick = () => verify(async () => { delete cfg.pin; await saved('PIN turned off'); }); }
+    $('#connectRemind')?.addEventListener('click', async () => {
+      const button = $('#connectRemind'), code = $('#remindCode').value.trim();
+      button.disabled = true; button.textContent = 'Connecting…';
+      try {
+        await connectRemind(code);
+        $('#remindCode').value = '';
+        const sent = await syncPendingReminders();
+        toast(sent ? `Remind connected. ${sent} pending reminder${sent === 1 ? '' : 's'} sent.` : 'Voiry is now connected to Remind');
+        render();
+      } catch (error) {
+        $('#remindConnectionStatus').textContent = error.message || 'Could not connect to Remind. Check the code and try again.';
+        button.disabled = false; button.textContent = 'Connect Remind';
+      }
+    });
   } else if (route === 'deleted') {
     const gone = items.filter(x => x.deletedAt);
     view.innerHTML = '<a class="btn" href="#settings">Back</a><h1>Recently Deleted</h1>' + (gone.map(x => { const remaining = Math.max(0, 30 - Math.floor((Date.now() - x.deletedAt) / 864e5)); return `<div class="card"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>Deleted ${day(x.deletedAt)} · ${remaining} day${remaining === 1 ? '' : 's'} remaining</small><p><button class="back" data-id="${x.id}">Restore</button> <button class="danger kill" data-id="${x.id}">Delete forever</button></p></div>`; }).join('') || '<p>Nothing here.</p>');
@@ -323,7 +368,7 @@ async function draw() {
     on('.kill', async i => { if (await ask('Delete forever? This can’t be undone.', 'Delete forever')) { await db.remove(i); render(); } });
   } else {
     const h = new Date().getHours();
-    view.innerHTML = `<div class="top"><p class="brand">Voiry</p>${toggle()}</div><p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="today-page" href="#today"><span class="num" aria-hidden="true">${new Date().getDate()}</span><span class="start">Start today’s diary</span><span class="pen" aria-hidden="true">${mic}</span></a><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}${reminders.length ? `<h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>` : ''}`;
+    view.innerHTML = `<div class="top"><p class="brand">Voiry</p>${toggle()}</div><p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="today-page" href="#today"><span class="num" aria-hidden="true">${new Date().getDate()}</span><span class="start">Start today’s diary</span><span class="pen" aria-hidden="true">${mic}</span></a><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}${reminders.length ? `<h2>Remind</h2><div class="card">${isRemindConnected() ? 'Connected to Remind. Your reminders are transferred automatically.' : 'Connect Remind in Settings to transfer your reminders.'}${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>` : ''}`;
   }
   on('#older', () => { limit += 30; render(); });
   select.paint();
@@ -364,6 +409,8 @@ async function removeLegacyAudio() {
 }
 cfg = await db.getKV('cfg') || {}; theme();
 await removeLegacyAudio();
+try { if (await initialiseRemind()) await syncPendingReminders(); } catch (error) { console.warn('Remind connection will retry later', error); }
+addEventListener('online', () => syncPendingReminders());
 for (const x of await db.all()) if (x.deletedAt < Date.now() - 30 * 864e5) await db.remove(x.id);
 cfg.pin ? lock() : cfg.done ? unlock() : intro();
 navigator.serviceWorker?.register('service-worker.js').then(reg => reg.addEventListener('updatefound', () => {
