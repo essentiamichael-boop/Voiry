@@ -3,11 +3,11 @@ import { session } from './services/voice-command-service.js';
 
 export async function record(onText, onLevel, onStop, onCommand) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const words = session(), raw = [], start = Date.now();
+  const words = session(), start = Date.now();
   const locales = ['en-NG', 'en-GB', 'en-US'];
   let localeIndex = 0, live = true, sr, restartTimer, fatal = false;
   let retryCount = 0, interim = '', ending = false;
-  const snapshot = () => ({ text: words.text.trim(), raw: raw.join(' '), duration: Date.now() - start });
+  const snapshot = () => ({ text: words.text.trim(), duration: Date.now() - start });
   if (!SR) {
     onCommand('no-text:unsupported');
     return { supported:false, snapshot, run:c=>{words.run(c);onText(words.text);return words.text;}, async stop(){live=false;return snapshot();} };
@@ -44,7 +44,6 @@ export async function record(onText, onLevel, onStop, onCommand) {
         const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
         if (!phrase) continue;
         if (result.isFinal) {
-          raw.push(phrase);
           const command=words.hear(phrase);
           if (command) onCommand(command);
         } else interim += (interim ? ' ' : '') + phrase;
