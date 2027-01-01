@@ -6,7 +6,16 @@ export async function record(onText, onLevel, onStop, onCommand) {
   const words = session(), start = Date.now();
   const locales = ['en-NG', 'en-GB', 'en-US'];
   let localeIndex = 0, live = true, sr, restartTimer, fatal = false;
-  let retryCount = 0, interim = '', ending = false;
+  let netErrors = 0, interim = '', ending = false;
+  // Android Chrome repeats words in continuous mode, so it listens one phrase at a time there.
+  const android = /android/i.test(navigator.userAgent);
+  // Words still "in progress" must never be lost when the browser ends a listening turn.
+  const commit = () => {
+    if (!interim) return;
+    const command = words.hear(interim); interim = '';
+    onText(words.text);
+    if (command) onCommand(command);
+  };
   const snapshot = () => ({ text: words.text.trim(), duration: Date.now() - start });
   if (!SR) {
     onCommand('no-text:unsupported');
@@ -21,25 +30,25 @@ export async function record(onText, onLevel, onStop, onCommand) {
       scheduleRestart();
     }
   };
+  // Restart at once after a pause; only slow down when the speech service cannot be reached.
   const scheduleRestart = () => {
     if (!live || fatal || restartTimer) return;
-    const delay = Math.min(5000, 300 * (2 ** Math.min(retryCount, 4)));
-    retryCount++;
     restartTimer = setTimeout(() => {
       restartTimer = null;
       startRecognition();
-    }, delay);
+    }, netErrors ? Math.min(4000, 500 * netErrors) : 80);
   };
   try {
     sr = new SR();
-    sr.continuous = true;
+    sr.continuous = !android;
     sr.interimResults = true;
     sr.maxAlternatives = 1;
     sr.lang = locales[localeIndex];
     sr.onstart = () => onCommand('speech-listening');
     sr.onresult = e => {
-      retryCount = 0;
+      netErrors = 0;
       interim = '';
+      onLevel(1);
       for (let i=e.resultIndex;i<e.results.length;i++) {
         const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
         if (!phrase) continue;
@@ -54,7 +63,6 @@ export async function record(onText, onLevel, onStop, onCommand) {
       if (!live || e.error==='no-speech' || e.error==='aborted') return;
       if (e.error==='language-not-supported' && localeIndex < locales.length - 1) {
         localeIndex++;
-        retryCount = 0;
         return;
       }
       if (['not-allowed','service-not-allowed','audio-capture'].includes(e.error)) {
@@ -63,8 +71,8 @@ export async function record(onText, onLevel, onStop, onCommand) {
         return;
       }
       if (e.error==='network') {
-        retryCount++;
-        if (retryCount >= 5) {
+        netErrors++;
+        if (netErrors >= 5) {
           fatal=true;
           onCommand('no-text:network');
         }
@@ -74,6 +82,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
       }
     };
     sr.onend = () => {
+      commit();
       if (!live || fatal || ending) return;
       scheduleRestart();
     };
@@ -94,6 +103,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
       });
       try { sr.stop(); } catch {}
       await ended;
+      commit();
       return snapshot();
     }
   };

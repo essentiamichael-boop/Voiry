@@ -16,7 +16,7 @@ addEventListener('pointerdown', e => tap = { x: e.clientX, y: e.clientY }, true)
 addEventListener('keydown', () => tap = null, true);
 const toast = m => { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(t.t); t.t = setTimeout(() => t.className = '', 2500); };
 const save = () => db.setKV('cfg', cfg);
-const theme = () => { const d = document.documentElement; d.dataset.theme = cfg.theme === 'dark' || (cfg.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; d.dataset.accent = cfg.accent || ''; $('meta[name=theme-color]').content = d.dataset.theme === 'dark' ? '#131620' : '#F7F2E7'; };
+const theme = () => { const d = document.documentElement; d.dataset.theme = cfg.theme === 'dark' || (cfg.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; d.dataset.accent = cfg.accent || ''; $('meta[name=theme-color]').content = d.dataset.theme === 'dark' ? '#0F0F1C' : '#F4F4FA'; };
 const toggle = () => '<button type="button" class="icon-btn theme" aria-label="Theme">' + icon('M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z') + icon('M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z') + '</button>';
 addEventListener('click', e => {
   if (!e.target.closest('.theme')) return;
@@ -35,7 +35,7 @@ function sheet(html) {
   view.inert = nav.inert = true;
   const panel = layer.firstChild; panel.tabIndex = -1;
   if (tap) { panel.style.setProperty('--x', tap.x + 'px'); panel.style.setProperty('--y', tap.y + 'px'); }
-  queueMicrotask(() => (panel.querySelector('.pad') ? panel : panel.querySelector('input,select,textarea,button:not(.theme),[tabindex="0"]') || panel).focus());
+  queueMicrotask(() => (panel.querySelector('.pad,.diary') ? panel : panel.querySelector('input,select,textarea,button:not(.theme),[tabindex="0"]') || panel).focus());
   return panel;
 }
 // A lifeless copy of the closing screen fades away over the next one.
@@ -82,11 +82,8 @@ function pin(title, done, extra = '') {
 }
 function intro(i = 0) {
   const p = [['Your thoughts deserve a place.', 'Speak naturally. Voiry turns your speech into written entries.'], ['A diary that listens', 'Voiry writes down your words and spots reminders, ready to hand over to Remind.'], ['A private space', 'A PIN guards the app. Device pairing and secure sync arrive with the Voiry service.']][i];
-  const art = [
-    '<div class="cover" aria-hidden="true"><span>Voiry</span></div>',
-    '<div class="page-art" aria-hidden="true">' + bars + '<b></b><b></b><b></b></div>',
-    '<div class="lock-art" aria-hidden="true">' + icon('M6 11h12v10H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11M12 15v2') + '</div>'][i];
-  const s = sheet(`<div class="top">${i ? '<p class="brand">Voiry</p>' : '<span></span>'}${toggle()}</div>${art}<h1>${p[0]}</h1><p class="muted">${p[1]}</p><p class="push"><button class="primary" id="next">${i ? 'Continue' : 'Get started'}</button></p><button class="quiet" id="skip">Skip</button>`);
+  const write = (t, from) => t.split(' ').map((w, n) => `<span style="--d:${from + n}">${w}</span>`).join(' ');
+  const s = sheet(`<div class="top"><p class="brand">Voiry</p>${toggle()}</div><div class="diary"><div class="diary-page"><p class="diary-date">${day(Date.now())}</p><h1 aria-label="${p[0]}">${write(p[0], 0)}</h1><p class="hand">${write(p[1], p[0].split(' ').length + 2)}</p><div class="diary-mic" aria-hidden="true">${mic}</div><div class="diary-wave" aria-hidden="true">${bars}</div></div></div><p class="steps" aria-hidden="true">${[0, 1, 2].map(n => `<i class="${n === i ? 'on' : ''}"></i>`).join('')}</p><p><button class="primary" id="next">${i ? 'Continue' : 'Get started'}</button></p><button class="quiet" id="skip">Skip</button>`);
   $('#next', s).onclick = () => i < 2 ? intro(i + 1) : askName();
   $('#skip', s).onclick = askName;
 }
@@ -153,6 +150,7 @@ async function speak(item) {
     if (!recording || recording.busy) return; recording.busy = true; $('#state', s).textContent = 'Saving';
     clearInterval(recording.t); await recording.writing?.catch(() => {});
     const { text, duration } = recording.result ||= await recording.r.stop();
+    if (!text && !item.parts.some(p => p.id === partId)) { await db.setKV('draft', null); recording = null; close(); toast('Nothing heard'); return; }
     try {
       await addPart(item, text, { id: partId, duration, interrupted }); await db.setKV('draft', null); recording = null; close();
       if (after) speak(fresh('note'));
@@ -178,7 +176,7 @@ async function speak(item) {
     toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
   };
   try {
-    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, () => {}, () => { interrupted = true; finish(); }, command);
+    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => { const w = $('.wave', s); if (!w) return; w.style.setProperty('--v', v); clearTimeout(w.quiet); w.quiet = setTimeout(() => w.style.setProperty('--v', 0), 350); }, () => { interrupted = true; finish(); }, command);
     const start = Date.now(); let n = 0;
     recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
     $('#state', s).textContent = '● Connecting speech service';
