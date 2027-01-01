@@ -257,7 +257,6 @@ async function draw() {
     view.querySelectorAll('[data-r] input').forEach(f => f.onchange = async () => { const card = f.closest('[data-r]'), r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === card.dataset.r); r[f.name] = f.value; $('b', card).textContent = status(r); await db.put(x); });
     on('.send', async (_, b) => { const r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === b.closest('[data-r]').dataset.r); b.disabled = true; await send(r); await db.put(x); toast(status(r)); render(); });
     on('.cancel', async (_, b) => { const r = x.parts.flatMap(p => p.reminders || []).find(r => r.id === b.closest('[data-r]').dataset.r); r.cancelled = !r.cancelled; await db.put(x); render(); });
-    on('.noaudio', async i => { if (await ask('Delete this audio for good? The text stays.', 'Delete audio')) { delete x.parts[i].audio; await db.put(x); render(); } });
     $('#more').onclick = () => speak(x); $('#write').onclick = () => type(x);
     $('#del').onclick = async () => { if (await ask('Move to Recently Deleted? You have 30 days to restore it.', 'Delete')) { x.deletedAt = Date.now(); await db.put(x); location.hash = x.type === 'note' ? 'notes' : 'diary'; } };
   } else if (route === 'search') {
@@ -302,7 +301,28 @@ const idle = () => { if (!locked && !recording && Date.now() - seen > (cfg.idle 
 ['pointerdown', 'keydown'].forEach(n => addEventListener(n, () => { idle(); seen = Date.now(); }, true));
 setInterval(idle, 10000); document.addEventListener('visibilitychange', idle);
 
+// Remove legacy audio blobs from older builds. New entries store transcript text only.
+async function removeLegacyAudio() {
+  for (const item of await db.all()) {
+    let changed = false;
+    for (const part of item.parts || []) {
+      for (const field of ['audio', 'mime', 'size']) {
+        if (field in part) { delete part[field]; changed = true; }
+      }
+    }
+    if (changed) await db.put(item);
+  }
+  const draft = await db.getKV('draft');
+  if (draft) {
+    delete draft.audio;
+    for (const part of draft.item?.parts || []) {
+      delete part.audio; delete part.mime; delete part.size;
+    }
+    await db.setKV('draft', draft);
+  }
+}
 cfg = await db.getKV('cfg') || {}; theme();
+await removeLegacyAudio();
 for (const x of await db.all()) if (x.deletedAt < Date.now() - 30 * 864e5) await db.remove(x.id);
 cfg.pin ? lock() : cfg.done ? unlock() : intro();
 navigator.serviceWorker?.register('service-worker.js').then(reg => reg.addEventListener('updatefound', () => {
