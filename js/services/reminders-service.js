@@ -53,13 +53,13 @@ export function detect(text, at = Date.now()) {
 
 // Never report success until Remind confirms receipt and returns an ID.
 export const status = r => r.cancelled ? 'Cancelled' : !(r.task && r.date && r.time) ? 'Needs clarification'
-  : r.receiptId ? 'Sent' : ({ sending: 'Sending', pending: 'Pending retry: Remind is not connected', failed: 'Failed. Try again' })[r.state] || 'Ready to send';
+  : r.receiptId ? 'Sent' : ({ sending: 'Sending', pending: 'Pending retry when connected', failed: 'Failed. Try again' })[r.state] || 'Ready to send';
 
 let transport = null;
 export const connect = fn => transport = fn;
 export async function send(r) {
   if (r.cancelled || r.receiptId || !(r.task && r.date && r.time)) return r;
-  if (!transport) { r.state = 'pending'; return r; }
+  if (!transport || (typeof navigator !== 'undefined' && !navigator.onLine)) { r.state = 'pending'; return r; }
   r.state = 'sending';
   try {
     const { receiptId } = await transport({ idempotencyKey: r.id, task: r.task, date: r.date, time: r.time, timezone: r.timezone });
