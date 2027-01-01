@@ -27,17 +27,19 @@ export function detect(text, at = Date.now()) {
       const target = new Date(dateInLagos(at) + 'T12:00:00Z');
       if (/tomorrow/i.test(x[1])) target.setUTCDate(target.getUTCDate() + 1);
       date = dateInLagos(target);
-    } else if ((x = take(/\b(?:on )?(next|this) (sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i))) {
+    } else if ((x = take(/\b(?:on )?(next week|next|this) (sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i))) {
       const target = new Date(dateInLagos(at) + 'T12:00:00Z');
-      let offset = (days.indexOf(x[2].toLowerCase()) - target.getUTCDay() + 7) % 7;
-      if (!offset && x[1].toLowerCase() === 'next') offset = 7;
+      const weekday = days.indexOf(x[2].toLowerCase());
+      let offset = (weekday - target.getUTCDay() + 7) % 7;
+      if (x[1].toLowerCase() === 'next week') offset += 7 + (offset === 0 ? 0 : 0);
+      else if (!offset && x[1].toLowerCase() === 'next') offset = 7;
       target.setUTCDate(target.getUTCDate() + offset);
       date = dateInLagos(target);
     }
 
-    if ((x = take(/\bat (\d{1,2})(?::(\d\d))?\s*(a\.?m\b\.?|p\.?m\b\.?)/i)) && +x[1] >= 1 && +x[1] <= 12) {
+    if ((x = take(/\b(?:at|by)\s*(\d{1,2})(?::(\d\d))?\s*(a\.?m\b\.?|p\.?m\b\.?)/i)) && +x[1] >= 1 && +x[1] <= 12) {
       time = String(+x[1] % 12 + (/^p/i.test(x[3]) ? 12 : 0)).padStart(2, '0') + ':' + (x[2] || '00');
-    } else if ((x = take(/\bat (\d{1,2})(?::(\d\d))?\s+in the (morning|afternoon|evening)\b/i)) && +x[1] >= 1 && +x[1] <= 12) {
+    } else if ((x = take(/\b(?:at|by)\s*(\d{1,2})(?::(\d\d))?\s+in the (morning|afternoon|evening)\b/i)) && +x[1] >= 1 && +x[1] <= 12) {
       const hour = +x[1] % 12;
       time = String(hour + (x[3].toLowerCase() === 'morning' ? 0 : 12)).padStart(2, '0') + ':' + (x[2] || '00');
     }
