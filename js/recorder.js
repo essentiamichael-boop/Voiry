@@ -1,7 +1,7 @@
 // Live speech-to-text only. Voiry never captures or stores microphone audio.
 import { session, answerOf, isPunctuationCommand } from './services/voice-command-service.js';
 
-export async function record(onText, onLevel, onStop, onCommand) {
+export async function record(onText, onLevel, onStop, onCommand, onPhrase) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const words = session(), start = Date.now();
   const locales = ['en-NG', 'en-GB', 'en-US'];
@@ -27,6 +27,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
     const command = words.hear(value, { gap });
     onText(words.text);
     if (command) onCommand(command);
+    else onPhrase?.(words.text);
   };
   const commit = () => {
     if (!interim) return;
