@@ -59,7 +59,7 @@ let transport = null;
 export const connect = fn => transport = fn;
 export async function send(r) {
   if (r.cancelled || r.receiptId || !(r.task && r.date && r.time)) return r;
-  if (!transport || (typeof navigator !== 'undefined' && !navigator.onLine)) { r.state = 'pending'; return r; }
+  if (!transport || (typeof navigator !== 'undefined' && navigator.onLine === false)) { r.state = 'pending'; return r; }
   r.state = 'sending';
   try {
     const { receiptId } = await transport({ idempotencyKey: r.id, task: r.task, date: r.date, time: r.time, timezone: r.timezone });
