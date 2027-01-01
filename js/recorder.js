@@ -6,20 +6,30 @@ export async function record(onText, onLevel, onStop, onCommand) {
   const words = session(), start = Date.now();
   const locales = ['en-NG', 'en-GB', 'en-US'];
   let localeIndex = 0, live = true, sr, restartTimer, fatal = false;
-  let netErrors = 0, interim = '', ending = false;
+  let netErrors = 0, interim = '', ending = false, confirmationMode = false;
   // Android Chrome repeats words in continuous mode, so it listens one phrase at a time there.
   const android = /android/i.test(navigator.userAgent);
   // Words still "in progress" must never be lost when the browser ends a listening turn.
-  const commit = () => {
-    if (!interim) return;
-    const command = words.hear(interim); interim = '';
+  const phrase = value => {
+    const spoken = value.trim().toLowerCase().replace(/[.!?,]+$/g, '').trim();
+    if (confirmationMode) {
+      if (/^(yes|yeah|yep|confirm|do it|okay|ok)$/.test(spoken)) onCommand('confirmation-yes');
+      else if (/^(no|nope|cancel|keep it|leave it)$/.test(spoken)) onCommand('confirmation-no');
+      return;
+    }
+    const command = words.hear(value);
     onText(words.text);
     if (command) onCommand(command);
+  };
+  const commit = () => {
+    if (!interim) return;
+    const value = interim; interim = '';
+    phrase(value);
   };
   const snapshot = () => ({ text: words.text.trim(), duration: Date.now() - start });
   if (!SR) {
     onCommand('no-text:unsupported');
-    return { supported:false, snapshot, run:c=>{words.run(c);onText(words.text);return words.text;}, editResult:c=>{const result=words.editResult(c);onText(words.text);return result;}, async stop(){live=false;return snapshot();} };
+    return { supported:false, snapshot, run:c=>{words.run(c);onText(words.text);return words.text;}, editResult:c=>{const result=words.editResult(c);onText(words.text);return result;}, setConfirmationMode:v=>{confirmationMode=!!v;}, async stop(){live=false;return snapshot();} };
   }
   const startRecognition = () => {
     if (!live || fatal || ending) return;
@@ -53,8 +63,8 @@ export async function record(onText, onLevel, onStop, onCommand) {
         const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
         if (!phrase) continue;
         if (result.isFinal) {
-          const command=words.hear(phrase);
-          if (command) onCommand(command);
+          if (confirmationMode) phrase(phrase);
+          else { const command=words.hear(phrase); if (command) onCommand(command); }
         } else interim += (interim ? ' ' : '') + phrase;
       }
       onText([words.text,interim].filter(Boolean).join(' ').trim());
@@ -95,6 +105,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
     snapshot,
     run:c=>{words.run(c);onText(words.text);return words.text;},
     editResult:c=>{const result=words.editResult(c);onText(words.text);return result;},
+    setConfirmationMode:v=>{confirmationMode=!!v;},
     async stop() {
       live=false; ending=true; clearTimeout(restartTimer);
       const ended = new Promise(resolve => {
