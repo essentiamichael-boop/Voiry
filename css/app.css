@@ -133,7 +133,7 @@ audio{width:100%;margin:.5rem 0}
 ::view-transition-old(view){animation:.12s ease both fade reverse}::view-transition-new(view){animation:.22s ease both fade}
 ::view-transition-old(nav){display:none}::view-transition-new(nav){animation:none}
 @media(min-width:850px){.notes{columns:3}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after,::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}#splash{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after,::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}.splash-book span{opacity:1!important}#splash{transition:none}}
 
 /* a soft moving wash of colour behind every screen */
 body::before,.sheet:not(:has(.note-paper))::before{content:"";position:fixed;inset:-20vmax;z-index:-1;pointer-events:none;background:radial-gradient(30vmax 28vmax at 80% 18%,color-mix(in srgb,var(--accent) 17%,transparent),transparent 70%),radial-gradient(32vmax 30vmax at 12% 40%,color-mix(in srgb,#7A6BFF 16%,transparent),transparent 70%);animation:wander 14s ease-in-out infinite alternate}
@@ -179,3 +179,17 @@ background:linear-gradient(90deg,transparent 2.35rem,var(--margin) 2.35rem,var(-
 #seltop{top:0;justify-content:space-between;padding-top:calc(.6rem + env(safe-area-inset-top));border-bottom-width:1px}
 #selbar{bottom:0;padding-bottom:calc(.6rem + env(safe-area-inset-bottom));border-top-width:1px}
 #selbar button{flex:1;min-height:50px}
+
+/* opening screen: every launch shows a diary writing itself, then steps aside. CSS only, so it appears at once. */
+#splash{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.6rem;padding:1.5rem;background:#17162B;color:#F0EFFA;animation:splash-out .45s ease 3.4s forwards}
+.splash-brand{margin:0;font-size:1.6rem;font-weight:800}
+.splash-book{position:relative;width:min(100%,20rem);min-height:19rem;padding:1.1rem 1.2rem 1.4rem 3.1rem;text-align:left;color:#1A1930;border-radius:8px 22px 22px 8px;box-shadow:8px 8px 0 -1px #e9e7f3,8px 8px 0 0 #c9c6dc,0 30px 50px -20px #000a;background:linear-gradient(90deg,#C72C6A 0 .55rem,transparent .55rem 2.3rem,#F0A3A3 2.3rem calc(2.3rem + 1.5px),transparent calc(2.3rem + 1.5px)),repeating-linear-gradient(#fff 0 31px,#DCE3F2 31px 32px);animation:open .6s var(--ease) both}
+.splash-date{margin:0;font:600 1.4rem/2rem Caveat,cursive;color:#D9481F}
+.splash-title{margin:0;font-size:1.45rem;line-height:2rem;font-weight:800}
+.splash-hand{margin:2rem 0 0;font:600 1.45rem/2rem Caveat,cursive}
+.splash-book span{display:inline-block;opacity:0;animation:splash-word .3s ease forwards;animation-delay:calc(.35s + var(--d)*.14s)}
+@keyframes splash-word{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.splash-pen{position:absolute;right:.8rem;bottom:.8rem;width:2.4rem;height:2.4rem;fill:none;stroke:#D9481F;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;animation:splash-pen .5s ease-in-out infinite alternate}
+@keyframes splash-pen{to{transform:translate(-6px,-3px) rotate(-6deg)}}
+.splash-line{margin:0;font-weight:700;color:#C9C7E0}
+@media(prefers-reduced-motion:reduce){#splash{animation:splash-out .01s 3.4s forwards!important}}
