@@ -19,7 +19,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
   const snapshot = () => ({ text: words.text.trim(), duration: Date.now() - start });
   if (!SR) {
     onCommand('no-text:unsupported');
-    return { supported:false, snapshot, run:c=>{words.run(c);onText(words.text);return words.text;}, async stop(){live=false;return snapshot();} };
+    return { supported:false, snapshot, run:c=>{words.run(c);onText(words.text);return words.text;}, editResult:c=>{const result=words.editResult(c);onText(words.text);return result;}, async stop(){live=false;return snapshot();} };
   }
   const startRecognition = () => {
     if (!live || fatal || ending) return;
@@ -94,6 +94,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
     supported:true,
     snapshot,
     run:c=>{words.run(c);onText(words.text);return words.text;},
+    editResult:c=>{const result=words.editResult(c);onText(words.text);return result;},
     async stop() {
       live=false; ending=true; clearTimeout(restartTimer);
       const ended = new Promise(resolve => {
