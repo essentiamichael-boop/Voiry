@@ -7,7 +7,7 @@
 - Function `voiry_api` is active on Node 22.
 - Latest deployed API hardening deployment: `6b36fde1e54528852aac` (ready).
 - API health request against the new deployment completed HTTP 200 with `{"ok":true,"service":"voiry-api","version":1}`.
-- An unsigned `sync.pull` request was rejected with HTTP 401 as expected.
+- An unsigned `sync.pull` request was rejected with HTTP 401. A signed `vault.create` end-to-end attempt through the Appwrite execution test interface returned HTTP 500; that interface did not expose the custom signature headers in its recorded request, so a real signed client request is still required to verify database writes.
 - Per-invocation Appwrite execution credentials are now isolated using AsyncLocalStorage; this avoids a shared module-level credential being overwritten by concurrent requests.
 - Sync pull now returns ordered pages of up to 100 journal records, with an offset cursor and `hasMore` flag. The client must persist the returned offset only after applying a page successfully.
 - API contract and README were updated to document the current behaviour and limitations.
@@ -29,4 +29,4 @@
 - Add end-to-end API tests and Android Chrome/PWA compatibility testing.
 
 ## Security status
-The API foundation and its authentication rejection path are verified. This does not mean full end-to-end encryption or cloud sync is available. Existing V4 local records remain in IndexedDB in plaintext because the crypto helper is not yet integrated with the store. Do not upload existing local records or enable/advertise live sync until client encryption, migration, recovery, pairing, audio and sync have all been implemented and tested.
+The API health endpoint and unsigned-request rejection are verified. Signed database writes and a complete sync round trip are not yet verified. This does not mean full end-to-end encryption or cloud sync is available. Existing V4 local records remain in IndexedDB in plaintext because the crypto helper is not yet integrated with the store. Do not upload existing local records or enable/advertise live sync until client encryption, migration, recovery, pairing, audio and sync have all been implemented and tested.
