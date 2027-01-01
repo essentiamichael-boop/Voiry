@@ -1,5 +1,5 @@
 // Live speech-to-text only. Voiry never captures or stores microphone audio.
-import { session, answerOf } from './services/voice-command-service.js';
+import { session, answerOf, isPunctuationCommand } from './services/voice-command-service.js';
 
 export async function record(onText, onLevel, onStop, onCommand) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -7,6 +7,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
   const locales = ['en-NG', 'en-GB', 'en-US'];
   let localeIndex = 0, live = true, sr, restartTimer, fatal = false;
   let netErrors = 0, interim = '', ending = false, confirmationMode = false, answered = false;
+  let spokeAt = 0, finishedAt = 0;
   // Android Chrome repeats words in continuous mode, so it listens one phrase at a time there.
   const android = /android/i.test(navigator.userAgent);
   // Words still "in progress" must never be lost when the browser ends a listening turn.
@@ -20,7 +21,10 @@ export async function record(onText, onLevel, onStop, onCommand) {
       onCommand('confirmation-' + answer);
       return;
     }
-    const command = words.hear(value);
+    // The length of the pause before this phrase helps choose between a comma and a full stop.
+    const gap = finishedAt && spokeAt ? spokeAt - finishedAt : Infinity;
+    finishedAt = Date.now(); spokeAt = 0;
+    const command = words.hear(value, { gap });
     onText(words.text);
     if (command) onCommand(command);
   };
@@ -49,13 +53,13 @@ export async function record(onText, onLevel, onStop, onCommand) {
     restartTimer = setTimeout(() => {
       restartTimer = null;
       startRecognition();
-    }, netErrors ? Math.min(4000, 500 * netErrors) : 80);
+    }, netErrors ? Math.min(4000, 500 * netErrors) : 0);
   };
   try {
     sr = new SR();
     sr.continuous = !android;
     sr.interimResults = true;
-    sr.maxAlternatives = 1;
+    sr.maxAlternatives = 3;
     sr.lang = locales[localeIndex];
     sr.onstart = () => { answered = false; onCommand(confirmationMode ? 'confirmation-listening' : 'speech-listening'); };
     sr.onresult = e => {
@@ -63,6 +67,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
       netErrors = 0;
       interim = '';
       onLevel(1);
+      spokeAt ||= Date.now();
       // Answer as soon as "yes" or "no" is heard, without waiting for the browser to finalise it.
       if (confirmationMode) {
         interim = [...e.results].slice(e.resultIndex).map(x => x[0]?.transcript?.trim()).filter(Boolean).join(' ');
@@ -70,12 +75,16 @@ export async function record(onText, onLevel, onStop, onCommand) {
         else if (e.results[e.results.length - 1].isFinal) interim = '';
         return;
       }
-      for (let i=e.resultIndex;i<e.results.length;i++) {
-        const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
-        if (!phrase) continue;
-        if (result.isFinal) {
-          handlePhrase(phrase);
-        } else interim += (interim ? ' ' : '') + phrase;
+      // Every unfinished part stays on screen; finished parts are written once.
+      for (let i=0;i<e.results.length;i++) {
+        const result=e.results[i], heard=result[0]?.transcript?.trim() || '';
+        if (!heard) continue;
+        if (!result.isFinal) interim += (interim ? ' ' : '') + heard;
+        else if (i >= e.resultIndex) {
+          // If a second guess is clearly "remove full stop" and the like, take it.
+          const command = Array.from(result, a => a.transcript.trim()).find(isPunctuationCommand);
+          handlePhrase(command || heard);
+        }
       }
       if (!confirmationMode) onText([words.text,interim].filter(Boolean).join(' ').trim());
     };
