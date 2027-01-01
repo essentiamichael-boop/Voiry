@@ -1,4 +1,5 @@
 import * as db from './store.js';
+import { selection } from './select.js';
 import { record } from './recorder.js';
 import { detect, status, send } from './services/reminders-service.js';
 
@@ -113,7 +114,7 @@ function verify(next) {
 }
 function lock() {
   if (!cfg.pin) return toast('Set a PIN first');
-  locked = true; view.innerHTML = ''; nav.hidden = true; shown = null; document.querySelectorAll('.leaving').forEach(n => n.remove()); layer.innerHTML = ''; urls.forEach(URL.revokeObjectURL); urls = [];
+  select.reset(); locked = true; view.innerHTML = ''; nav.hidden = true; shown = null; document.querySelectorAll('.leaving').forEach(n => n.remove()); layer.innerHTML = ''; urls.forEach(URL.revokeObjectURL); urls = [];
   const s = pin('Enter your PIN', async v => { const e = await attempt(await hash(v) === cfg.pin); if (e) return e; unlock(); }, '<p><button id="forgot">Forgot PIN?</button></p>');
   $('#forgot', s).onclick = () => {
     const f = sheet(`<h1>${esc(cfg.q)}</h1><label>Your answer<input id="a"></label><p id="err" role="alert"></p><button class="primary" id="go">Reset PIN</button> <p><button id="back">Back</button></p>`);
@@ -217,8 +218,15 @@ const preview = x => esc(x.parts.map(p => p.text).join(' ').slice(0, 110) || 'No
 const sound = () => '';
 let limit = 30;
 const more = l => l.length > limit ? '<button id="older">Show more</button>' : '';
-const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><span class="date" aria-hidden="true"><b>${new Date(x.createdAt).getDate()}</b>${new Date(x.createdAt).toLocaleDateString(undefined, { month: 'short' })}</span><span class="text"><strong>${esc(x.title || 'Untitled')}</strong><span class="line">${preview(x)}</span><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small></span></a>`).join('')}</div>${more(l)}`;
-const sticky = l => `<div class="notes">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>${day(x.createdAt)}${sound(x)}</small></a>`).join('')}</div>${more(l)}`;
+const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}" data-pick="${x.id}"><span class="date" aria-hidden="true"><b>${new Date(x.createdAt).getDate()}</b>${new Date(x.createdAt).toLocaleDateString(undefined, { month: 'short' })}</span><span class="text"><strong>${esc(x.title || 'Untitled')}</strong><span class="line">${preview(x)}</span><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small></span></a>`).join('')}</div>`;
+const sticky = l => `<div class="notes">${l.slice(0, limit).map(x => `<a href="#item/${x.id}" data-pick="${x.id}"><b>${esc(x.title || 'Untitled')}</b><p>${preview(x)}</p><small>${day(x.createdAt)}${sound(x)}</small></a>`).join('')}</div>`;
+
+// Loose entries first, then each group under its name.
+const grouped = (l, show) => {
+  const part = l.slice(0, limit), names = [...new Set(part.map(x => x.group).filter(Boolean))].sort(), loose = part.filter(x => !x.group);
+  return (loose.length ? show(loose) : '') + names.map(n => `<h2>${esc(n)}</h2>${show(part.filter(x => x.group === n))}`).join('') + more(l);
+};
+const select = selection({ view, db, sheet, close, ask, render: () => render(), toast, esc });
 
 async function draw() {
   urls.forEach(URL.revokeObjectURL); urls = [];
@@ -236,19 +244,19 @@ async function draw() {
   view.dataset.screen = route || 'home';
 
   if (route === 'today') {
-    view.innerHTML = `<div class="top"><a class="btn" href="#home">Back</a>${toggle()}</div><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><div class="page"><p class="hand">What stayed with you today?</p></div><div class="actions"><button class="primary" id="speak">${mic}Start speaking</button><button id="type">Type instead</button></div><h2>Earlier today</h2>${todays.length ? stack(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
+    view.innerHTML = `<div class="top"><a class="btn" href="#home">Back</a>${toggle()}</div><h1>Today’s diary</h1><p class="muted">${day(Date.now())}</p><div class="page"><p class="hand">What stayed with you today?</p></div><div class="actions"><button class="primary" id="speak">${mic}Start speaking</button><button id="type">Type instead</button></div><h2>Earlier today</h2>${todays.length ? stack(todays) + more(todays) : '<p class="muted">Nothing yet. Start wherever you like.</p>'}`;
     const target = () => todays[0] || fresh('diary');
     $('#speak').onclick = () => speak(target()); $('#type').onclick = () => type(target());
   } else if (route === 'diary') {
     const dates = new Set(diary.map(x => key(x.createdAt))), now = new Date(), y = now.getFullYear(), m = now.getMonth();
     const cal = `<h2>${now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><div class="cal">${'<span></span>'.repeat(new Date(y, m, 1).getDay())}${Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => { const k = key(new Date(y, m, i + 1)); return `<button data-id="${k}" class="${dates.has(k) ? 'has' : ''}" aria-pressed="${k === picked}" aria-label="${day(new Date(y, m, i + 1))}${dates.has(k) ? ', has entries' : ''}">${i + 1}</button>`; }).join('')}</div>`;
     const list = mode === 'cal' && picked ? diary.filter(x => key(x.createdAt) === picked) : diary;
-    view.innerHTML = head('Diary', find) + `<div class="row"><button id="list" class="${mode === 'list' ? 'primary' : ''}">List</button><button id="cal" class="${mode === 'cal' ? 'primary' : ''}">Calendar</button><button id="new">New entry</button></div>${mode === 'cal' ? cal : ''}<br>${list.length ? stack(list) : '<p>No entries here yet. Your words will gather on this page.</p><a class="btn primary" href="#today">Start today’s diary</a>'}`;
+    view.innerHTML = head('Diary', find) + `<div class="row"><button id="list" class="${mode === 'list' ? 'primary' : ''}">List</button><button id="cal" class="${mode === 'cal' ? 'primary' : ''}">Calendar</button><button id="new">New entry</button></div>${mode === 'cal' ? cal : ''}<br>${list.length ? grouped(list, stack) : '<p>No entries here yet. Your words will gather on this page.</p><a class="btn primary" href="#today">Start today’s diary</a>'}`;
     $('#list').onclick = () => { mode = 'list'; render(); }; $('#cal').onclick = () => { mode = 'cal'; render(); };
     $('#new').onclick = () => speak(fresh('diary'));
     on('.cal button', k => { picked = k; render(); });
   } else if (route === 'notes') {
-    view.innerHTML = head('Notes', find) + `<div class="row"><button class="primary" id="voice">New voice note</button><button id="typed">Type a note</button></div>${notes.length ? sticky(notes) : '<p>Ideas and lists live here, apart from your diary. Add your first note.</p>'}`;
+    view.innerHTML = head('Notes', find) + `<div class="row"><button class="primary" id="voice">New voice note</button><button id="typed">Type a note</button></div>${notes.length ? grouped(notes, sticky) : '<p>Ideas and lists live here, apart from your diary. Add your first note.</p>'}`;
     $('#voice').onclick = () => speak(fresh('note')); $('#typed').onclick = () => type(fresh('note'));
   } else if (route === 'item') {
     const x = live.find(i => i.id === id); if (!x) return location.hash = 'home';
@@ -291,6 +299,7 @@ async function draw() {
     view.innerHTML = `<div class="top"><p class="brand">Voiry</p>${toggle()}</div><p class="muted">${day(Date.now())}</p><h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${cfg.name ? ', ' + esc(cfg.name) : ''}</h1>${navigator.onLine ? '' : '<p class="warn">Offline. You can still write and record.</p>'}<a class="today-page" href="#today"><span class="num" aria-hidden="true">${new Date().getDate()}</span><span class="start">Start today’s diary</span><span class="pen" aria-hidden="true">${mic}</span></a><h2>Recently</h2>${diary.length ? stack(diary.slice(0, 3)) : '<p class="muted">Your first memory starts with a few spoken words.</p>'}${reminders.length ? `<h2>Remind</h2><div class="card">Not connected. Your diary still saves, and reminders wait safely.${reminders.map(({ r, x }) => `<p><a href="#item/${x.id}">${esc(r.task)}<br><small class="warn">${status(r)}</small></a></p>`).join('')}</div>` : ''}`;
   }
   on('#older', () => { limit += 30; render(); });
+  select.paint();
   const where = location.hash.slice(1) || 'home';
   view.classList.toggle('enter', where !== shown); shown = where;
   [...view.children].forEach((c, n) => c.style.setProperty('--n', n));
@@ -299,7 +308,7 @@ function render() {
   if (locked) return;
   if (document.startViewTransition) document.startViewTransition(draw); else draw();
 }
-addEventListener('hashchange', () => { if (!recording) { if (!locked) close(); render(); scrollTo(0, 0); } });
+addEventListener('hashchange', () => { select.reset(); if (!recording) { if (!locked) close(); render(); scrollTo(0, 0); } });
 addEventListener('beforeunload', e => recording && e.preventDefault());
 let seen = Date.now();
 const idle = () => { if (!locked && !recording && Date.now() - seen > (cfg.idle || 5) * 60000) lock(); };
