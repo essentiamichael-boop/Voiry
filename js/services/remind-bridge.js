@@ -34,9 +34,11 @@ async function request(path, options = {}) {
   return data;
 }
 export async function initialiseRemind() {
-  if (localStorage.getItem(LINKED_KEY) !== '1') return false;
   try {
+    // Remind and Voiry share the same GitHub Pages origin and Appwrite project.
+    // When Remind has already signed in on this browser, its Appwrite session is reusable here.
     await getAccount().get();
+    localStorage.setItem(LINKED_KEY, '1');
     ready = true;
     return true;
   } catch (error) {
@@ -45,15 +47,26 @@ export async function initialiseRemind() {
       localStorage.removeItem(LINKED_KEY);
       return false;
     }
-    // Keep the pairing during temporary network failures; queued reminders retry when online.
-    ready = true;
-    return true;
+    // Keep a previously verified pairing through temporary network failures.
+    ready = localStorage.getItem(LINKED_KEY) === '1';
+    return ready;
   }
 }
 export function isRemindConnected() { return ready; }
 export async function connectRemind(code) {
   const value = String(code || '').trim();
-  if (!/^[A-Za-z0-9_-]{12}$/.test(value)) throw new Error('Enter the complete 12-character code from Remind.');
+  try {
+    // Prefer the already-authenticated Remind session; no code or extra identity is needed.
+    await getAccount().get();
+    localStorage.setItem(LINKED_KEY, '1');
+    ready = true;
+    return true;
+  } catch (error) {
+    if (error?.code !== 401 && error?.type !== 'user_unauthorized') throw error;
+  }
+  if (!/^[A-Za-z0-9_-]{12}$/.test(value)) {
+    throw new Error('Open Remind in this browser first, or enter a 12-character linking code generated in Remind on another device.');
+  }
   await ensureIdentity();
   await request('/api/device-link/redeem', { method: 'POST', body: JSON.stringify({ code: value }) });
   localStorage.setItem(LINKED_KEY, '1');
