@@ -19,7 +19,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
   }
 
   const chunks = [], raw = [], words = session(), buf = new Uint8Array(an.fftSize), start = Date.now();
-  let live = true, sr, frame, restartTimer, fatal = false, interim = '';
+  let live = true, sr, frame, restartTimer, fatal = false, interim = '', started = false;
   const tick = () => {
     if (!live) return;
     an.getByteTimeDomainData(buf);
@@ -50,6 +50,8 @@ export async function record(onText, onLevel, onStop, onCommand) {
       // Use a widely supported English locale for the first reliable pass.
       sr.lang = 'en-US';
 
+      sr.onstart = () => { started = true; onCommand('speech-listening'); };
+
       sr.onresult = e => {
         interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -69,12 +71,11 @@ export async function record(onText, onLevel, onStop, onCommand) {
       };
 
       sr.onerror = e => {
-        const permanent = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error);
-        if (permanent) {
-          fatal = true;
-          onCommand('no-text:' + e.error);
-        }
-        // Network/no-speech errors can be temporary; let onend restart recognition.
+        // A network failure means Chrome's speech service is unreachable. Do not
+        // silently loop forever while the microphone indicator suggests dictation works.
+        if (e.error === 'no-speech' || e.error === 'aborted') return;
+        fatal = true;
+        onCommand('no-text:' + (e.error || 'recognition-error'));
       };
 
       sr.onend = () => {
@@ -97,10 +98,10 @@ export async function record(onText, onLevel, onStop, onCommand) {
       sr.start();
     } catch {
       fatal = true;
-      onCommand('no-text');
+      onCommand('no-text:start-failed');
     }
   } else {
-    onCommand('no-text');
+    onCommand('no-text:unsupported');
   }
 
   return {
