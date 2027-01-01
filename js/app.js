@@ -173,7 +173,7 @@ async function speak(item) {
       $('#yes', s).onclick = () => { const note = $('#live-note', s); note.value = recording.r.run(c); note.scrollTop = note.scrollHeight; box.hidden = true; toast('Deleted. Undo is available'); };
       $('#no', s).onclick = () => box.hidden = true; return;
     }
-    if (c === 'no-text') return $('#note', s).textContent = 'Live text stopped. Audio is still recording.';
+    if (c.startsWith('no-text')) { const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Speech recognition could not reach its online service. Check your internet connection.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = (messages[reason] || 'Live speech recognition stopped' + (reason ? ' (' + reason + ')' : '.')) + ' Audio is still recording.'; return; }
     toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
   };
   try {
