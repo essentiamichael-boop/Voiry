@@ -173,7 +173,14 @@ async function speak(item) {
       $('#no', s).onclick = () => box.hidden = true; return;
     }
     if (c.startsWith('no-text')) { $('#state', s).textContent = '● Transcription unavailable'; const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Chrome could not connect to its speech recognition service. Live text is unavailable in this session.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = messages[reason] || ('Live speech recognition stopped' + (reason ? ' (' + reason + ').' : '.')); return; }
-    toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
+    const feedback = {
+      backspace: 'Removed the last character',
+      undo: 'Undone',
+      redo: 'Redone',
+      'new line': 'Started a new line',
+      'new paragraph': 'Started a new paragraph'
+    };
+    toast(feedback[c] || (c[0].toUpperCase() + c.slice(1)));
   };
   try {
     const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => { const w = $('.wave', s); if (!w) return; w.style.setProperty('--v', v); clearTimeout(w.quiet); w.quiet = setTimeout(() => w.style.setProperty('--v', 0), 350); }, () => { interrupted = true; finish(); }, command);
