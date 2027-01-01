@@ -24,10 +24,21 @@ const locate = (text, target) => {
   if (!escaped) return [];
   return [...text.matchAll(new RegExp(escaped, 'gi'))].map(m => ({ start:m.index, end:m.index + m[0].length }));
 };
+// Whole-phrase yes / no, including natural replies such as "yes, delete it".
+export function answerOf(said) {
+  const s = said.toLowerCase().replace(/[“”".,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(no|nope|nah|cancel|don't|do not|keep|keep it|leave it|that's wrong|that is wrong)( (no|thanks|thank you|please|keep it|leave it|cancel|don't|do not|delete it|remove it|delete|remove))*$/.test(s)) return 'no';
+  if (/^(yes|yeah|yep|yup|confirm|confirmed|do it|okay|ok|correct|that's right|that is right)( (yes|yeah|please|confirm|do it|delete|remove|delete it|remove it))*$/.test(s)) return 'yes';
+  return '';
+}
+// The speech service sometimes writes the mark itself: "remove ." or "delete ,"
+const symbols = { '.':'full-stop', ',':'comma', '?':'question-mark', '!':'exclamation-mark', ':':'colon', ';':'semicolon' };
 function naturalEdit(said) {
+  const mark = said.trim().match(/^(?:please\s+)?(?:remove|delete)\s+(?:the\s+)?(?:last\s+)?([.,?!:;])$/i);
+  if (mark) return 'remove-punctuation:' + symbols[mark[1]];
   const s = said.trim().replace(/[.!?]+$/, '').trim();
-  const p = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out)\s+(?:the\s+)?(?:last\s+)?(full stop|period|dot|comma|question mark|exclamation mark|colon|semicolon|apostrophe|quotation mark|quote mark|dash|hyphen|open bracket|close bracket)$/i);
-  if (p) return 'remove-punctuation:' + punctuation[p[1].toLowerCase()][0];
+  const p = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out)\s+(?:the\s+)?(?:last\s+)?(full ?stop|period|dot|comma|question mark|exclamation mark|colon|semicolon|apostrophe|quotation mark|quote mark|dash|hyphen|open bracket|close bracket)$/i);
+  if (p) return 'remove-punctuation:' + punctuation[p[1].toLowerCase().replace('fullstop', 'full stop')][0];
   const range = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out)\s+(?:everything|all the words?)\s+from\s+(.+?)\s+to\s+(.+)$/i);
   if (range) return 'remove-range:' + clean(range[1]) + '::' + clean(range[2]);
   const remove = s.match(/^(?:please\s+)?(?:(?:let'?s|can you|could you)\s+)?(?:remove|delete|take out|get rid of)\s+(.+)$/i)

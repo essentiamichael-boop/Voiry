@@ -1,6 +1,6 @@
 import * as db from './store.js';
 import { selection } from './select.js';
-import { record } from './recorder.js';
+import { record, listenForAnswer } from './recorder.js';
 import { detect, status, send } from './services/reminders-service.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -64,9 +64,10 @@ addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => document.hidden && recording?.checkpoint?.());
 const ask = (msg, yes) => new Promise(ok => {
-  let settled = false; const finish = value => { if (settled) return; settled = true; activeAskCancel = null; close(false); ok(value); };
-  const s = sheet(`<h2>${msg}</h2><p><button class="primary" id="y">${yes}</button></p><p><button id="n">Cancel</button></p>`);
+  let settled = false, unlisten; const finish = value => { if (settled) return; settled = true; unlisten?.(); activeAskCancel = null; close(false); ok(value); };
+  const s = sheet(`<h2>${msg}</h2><p><button class="primary" id="y">${yes}</button></p><p><button id="n">Cancel</button></p><p class="muted" id="say" hidden>Or say “yes” or “no”</p>`);
   activeAskCancel = finish; $('#y', s).onclick = () => finish(true); $('#n', s).onclick = () => finish(false);
+  unlisten = listenForAnswer(finish); $('#say', s).hidden = !unlisten;
 });
 function pin(title, done, extra = '') {
   let v = '';
@@ -143,7 +144,7 @@ async function addPart(item, ...args) {
 let starting = false;
 async function speak(item) {
   if (recording || starting) return; starting = true;
-  const s = sheet(`<div class="note-live-head"><div><p class="eyebrow">LIVE NOTE</p><h2 id="note-title">${esc(item.title || (item.type === 'diary' ? 'Today’s diary' : 'Untitled note'))}</h2></div><span class="live-indicator" id="state">● Listening</span></div><div class="note-paper"><textarea id="live-note" class="live-note" aria-label="Your note as you speak" placeholder="Your words will appear here as you speak…" readonly></textarea></div><div class="note-live-tools"><div class="wave" aria-hidden="true">${bars}</div><p id="clock">00:00:00</p></div><p class="muted note-privacy">Live text may be processed by your browser’s speech service.</p><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Delete</button> <button id="no">Keep</button></div><div class="note-bar"><div class="row note-actions"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button></div>`);
+  const s = sheet(`<div class="note-live-head"><div><p class="eyebrow">LIVE NOTE</p><h2 id="note-title">${esc(item.title || (item.type === 'diary' ? 'Today’s diary' : 'Untitled note'))}</h2></div><span class="live-indicator" id="state">● Listening</span></div><div class="note-paper"><textarea id="live-note" class="live-note" aria-label="Your note as you speak" placeholder="Your words will appear here as you speak…" readonly></textarea></div><div class="note-live-tools"><div class="wave" aria-hidden="true">${bars}</div><p id="clock">00:00:00</p></div><p class="muted note-privacy">Live text may be processed by your browser’s speech service.</p><p class="warn" id="note" role="status"></p><div id="confirm" class="card" hidden><p></p><button id="yes">Yes</button> <button id="no">No</button></div><div class="note-bar"><div class="row note-actions"><button id="undo">Undo</button><button id="redo">Redo</button><button id="keep">Save</button></div><button class="primary" id="done" disabled>Done</button></div>`);
   const partId = uid(); let interrupted = false;
   const checkpoint = () => db.setKV('draft', { item, partId, ...recording.r.snapshot() }).catch(() => toast('Storage is full. Tap Done now.'));
   let after;
@@ -174,17 +175,22 @@ async function speak(item) {
     if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('remove-punctuation:') || c.startsWith('replace:')) {
       if (pendingVoiceConfirmation) return;
       const box = $('#confirm', s); box.hidden = false;
-      const punctuationNames = { 'full-stop':'full stop', comma:'comma', 'question-mark':'question mark', 'exclamation-mark':'exclamation mark', colon:'colon', semicolon:'semicolon', apostrophe:'apostrophe', 'quotation-mark':'quotation mark', dash:'dash', hyphen:'hyphen', 'open-bracket':'open bracket', 'close-bracket':'close bracket' };\n      const punctuationNames = { 'full-stop':'full stop', comma:'comma', 'question-mark':'question mark', 'exclamation-mark':'exclamation mark', colon:'colon', semicolon:'semicolon', apostrophe:'apostrophe', 'quotation-mark':'quotation mark', dash:'dash', hyphen:'hyphen', 'open-bracket':'open bracket', 'close-bracket':'close bracket' };
-      const removing = c.startsWith('remove-punctuation:') ? 'the ' + (punctuationNames[c.slice('remove-punctuation:'.length)] || 'punctuation mark') : c.startsWith('remove-range:') ? c.slice(13).replace('::', ' through ') : c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
-      $('p', box).textContent = (c.startsWith('replace:') ? 'Replace “' + removing + '” with “' + c.slice(8).split('::')[1] + '”?' : 'Remove “' + (c.startsWith('remove:') ? removing : c) + '”?') + ' Say “yes” to confirm or “no” to cancel.';
+      const punctuationNames = { 'full-stop':'full stop', comma:'comma', 'question-mark':'question mark', 'exclamation-mark':'exclamation mark', colon:'colon', semicolon:'semicolon', apostrophe:'apostrophe', 'quotation-mark':'quotation mark', dash:'dash', hyphen:'hyphen', 'open-bracket':'open bracket', 'close-bracket':'close bracket' };
+      const arg = c.slice(c.indexOf(':') + 1), [first, second] = arg.split('::');
+      const question = c.startsWith('remove-punctuation:') ? `Remove the ${punctuationNames[arg] || 'punctuation mark'}?`
+        : c.startsWith('remove-range:') ? `Remove everything from “${first}” to “${second}”?`
+        : c.startsWith('remove:') ? `Remove “${arg}”?`
+        : c.startsWith('replace:') ? `Replace “${first}” with “${second}”?`
+        : `Delete the ${c === 'delete' ? 'last word' : c.replace('delete ', '')}?`;
+      $('p', box).textContent = question + ' Say “yes” or “no”.';
       const settle = accepted => {
         if (!pendingVoiceConfirmation) return;
         pendingVoiceConfirmation = null;
         recording.r.setConfirmationMode(false);
-        if (!accepted) { box.hidden = true; toast('Cancelled. Nothing changed'); return; }
+        if (!accepted) { box.hidden = true; $('#state', s).textContent = '● Listening'; toast('Cancelled. Nothing changed'); return; }
         const result = c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('remove-punctuation:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
         const note = $('#live-note', s);
-        if (!result.ok) { $('p', box).textContent = result.reason === 'multiple' ? 'I found that phrase more than once. Please say a little more so I know which one you mean.' : 'I couldn’t find that exact phrase in your note. Nothing was removed.'; box.hidden = false; return; }
+        if (!result.ok) { box.hidden = true; $('#state', s).textContent = '● Listening'; toast(result.reason === 'multiple' ? 'Found more than once. Say a little more' : 'Not found. Nothing was removed'); return; }
         note.value = recording.r.snapshot().text; note.scrollTop = note.scrollHeight; box.hidden = true; toast(c.startsWith('replace:') ? 'Text replaced. Undo is available' : 'Removed. Undo is available');
       };
       pendingVoiceConfirmation = settle;

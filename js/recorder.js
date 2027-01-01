@@ -1,24 +1,23 @@
 // Live speech-to-text only. Voiry never captures or stores microphone audio.
-import { session } from './services/voice-command-service.js';
+import { session, answerOf } from './services/voice-command-service.js';
 
 export async function record(onText, onLevel, onStop, onCommand) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const words = session(), start = Date.now();
   const locales = ['en-NG', 'en-GB', 'en-US'];
   let localeIndex = 0, live = true, sr, restartTimer, fatal = false;
-  let netErrors = 0, interim = '', ending = false, confirmationMode = false;
+  let netErrors = 0, interim = '', ending = false, confirmationMode = false, answered = false;
   // Android Chrome repeats words in continuous mode, so it listens one phrase at a time there.
   const android = /android/i.test(navigator.userAgent);
   // Words still "in progress" must never be lost when the browser ends a listening turn.
   const handlePhrase = value => {
-    const spoken = value.trim().toLowerCase()
-      .replace(/[“”"]/g, '')
-      .replace(/[.!?,]+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
     if (confirmationMode) {
-      if (/^(yes|yeah|yep|yup|confirm|confirmed|do it|okay|ok|that's right|that is right|correct|yes please)$/.test(spoken)) onCommand('confirmation-yes');
-      else if (/^(no|nope|cancel|keep it|leave it|no thanks|no thank you|that's wrong|that is wrong)$/.test(spoken)) onCommand('confirmation-no');
+      const answer = answerOf(value);
+      if (!answer) return;
+      // Drop the rest of this utterance so the spoken answer is never typed into the note.
+      answered = true; interim = '';
+      try { sr.abort(); } catch {}
+      onCommand('confirmation-' + answer);
       return;
     }
     const command = words.hear(value);
@@ -58,11 +57,19 @@ export async function record(onText, onLevel, onStop, onCommand) {
     sr.interimResults = true;
     sr.maxAlternatives = 1;
     sr.lang = locales[localeIndex];
-    sr.onstart = () => onCommand('speech-listening');
+    sr.onstart = () => { answered = false; onCommand(confirmationMode ? 'confirmation-listening' : 'speech-listening'); };
     sr.onresult = e => {
+      if (answered) return;
       netErrors = 0;
       interim = '';
       onLevel(1);
+      // Answer as soon as "yes" or "no" is heard, without waiting for the browser to finalise it.
+      if (confirmationMode) {
+        interim = [...e.results].slice(e.resultIndex).map(x => x[0]?.transcript?.trim()).filter(Boolean).join(' ');
+        if (answerOf(interim)) commit();
+        else if (e.results[e.results.length - 1].isFinal) interim = '';
+        return;
+      }
       for (let i=e.resultIndex;i<e.results.length;i++) {
         const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
         if (!phrase) continue;
@@ -122,4 +129,31 @@ export async function record(onText, onLevel, onStop, onCommand) {
       return snapshot();
     }
   };
+}
+
+// Hands-free yes / no for confirmation boxes outside a recording. Returns a function that stops listening.
+export function listenForAnswer(onAnswer) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  let live = true, sr, timer, failures = 0;
+  const stop = () => { live = false; clearTimeout(timer); try { sr?.abort(); } catch {} };
+  const start = () => { if (live) try { sr.start(); } catch {} };
+  try {
+    sr = new SR();
+    sr.lang = 'en-NG'; sr.continuous = false; sr.interimResults = true;
+    sr.onresult = e => {
+      if (!live) return;
+      failures = 0;
+      const answer = answerOf([...e.results].slice(e.resultIndex).map(x => x[0]?.transcript?.trim()).filter(Boolean).join(' '));
+      if (answer) { stop(); onAnswer(answer === 'yes'); }
+    };
+    sr.onerror = e => {
+      if (e.error === 'language-not-supported') sr.lang = 'en-US';
+      else if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) live = false;
+      else if (e.error === 'network' && ++failures >= 5) live = false;
+    };
+    sr.onend = () => { if (live) timer = setTimeout(start, 80); };
+    start();
+  } catch { return null; }
+  return stop;
 }
