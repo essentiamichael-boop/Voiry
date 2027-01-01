@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detect, status } from '../../js/services/reminders-service.js';
+import { detect, status, send, connect } from '../../js/services/reminders-service.js';
 
 const now = Date.parse('2027-01-01T08:00:00.000Z'); // 09:00 in Africa/Lagos
 
@@ -36,4 +36,23 @@ test('does not guess a time when the request only says tomorrow', () => {
 
 test('does not create a reminder from ordinary text without the reminder phrase', () => {
   assert.deepEqual(detect('I should call John tomorrow at 10am.', now), []);
+});
+
+test('sends a complete reminder once and keeps the Remind receipt for retries', async () => {
+  let calls = 0;
+  connect(async payload => { calls++; return { receiptId: payload.idempotencyKey }; });
+  const reminder = { id: 'reminder-123', task: 'Call John', date: '2027-01-02', time: '10:00', timezone: 'Africa/Lagos' };
+  await send(reminder);
+  await send(reminder);
+  assert.equal(reminder.state, 'sent');
+  assert.equal(reminder.receiptId, 'reminder-123');
+  assert.equal(calls, 1);
+  connect(null);
+});
+
+test('queues a reminder when no Remind transport is connected', async () => {
+  connect(null);
+  const reminder = { id: 'reminder-456', task: 'Call Peter', date: '2027-01-02', time: '11:00' };
+  await send(reminder);
+  assert.equal(reminder.state, 'pending');
 });
