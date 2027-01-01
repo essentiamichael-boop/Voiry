@@ -12,7 +12,7 @@ const lead = /(^|[.!?,\n]\s*|\b(?:and|also|please|can you|voiry)\s+)remind me to
 export function detect(text, at = Date.now()) {
   const starts = [...text.matchAll(lead)];
   return starts.map((m, i) => {
-    let task = text.slice(m.index + m[0].length, starts[i + 1]?.index).split(/[!?\n]|\.(?!m\b)(?=\s|$)/i)[0];
+    let task = text.slice(m.index + m[0].length, starts[i + 1]?.index).split(/[!?\n]|(?<![apm])\.(?=\s|$)/i)[0];
     const phrase = 'Remind me to ' + task.trim();
     let date = '', time = '', x;
     const take = re => { const found = task.match(re); if (found) task = task.replace(found[0], ' '); return found; };
