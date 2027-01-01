@@ -10,7 +10,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
   // Android Chrome repeats words in continuous mode, so it listens one phrase at a time there.
   const android = /android/i.test(navigator.userAgent);
   // Words still "in progress" must never be lost when the browser ends a listening turn.
-  const phrase = value => {
+  const handlePhrase = value => {
     const spoken = value.trim().toLowerCase().replace(/[.!?,]+$/g, '').trim();
     if (confirmationMode) {
       if (/^(yes|yeah|yep|confirm|do it|okay|ok)$/.test(spoken)) onCommand('confirmation-yes');
@@ -24,7 +24,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
   const commit = () => {
     if (!interim) return;
     const value = interim; interim = '';
-    phrase(value);
+    handlePhrase(value);
   };
   const snapshot = () => ({ text: words.text.trim(), duration: Date.now() - start });
   if (!SR) {
@@ -63,7 +63,7 @@ export async function record(onText, onLevel, onStop, onCommand) {
         const result=e.results[i], phrase=result[0]?.transcript?.trim() || '';
         if (!phrase) continue;
         if (result.isFinal) {
-          if (confirmationMode) phrase(phrase);
+          if (confirmationMode) handlePhrase(phrase);
           else { const command=words.hear(phrase); if (command) onCommand(command); }
         } else interim += (interim ? ' ' : '') + phrase;
       }
