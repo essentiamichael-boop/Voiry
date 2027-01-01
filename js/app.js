@@ -168,15 +168,23 @@ async function speak(item) {
       catch { toast('Could not save. Still recording'); }
       recording.saving = false; return;
     }
-    if (c.startsWith('delete')) {
-      const box = $('#confirm', s); box.hidden = false; $('p', box).textContent = c[0].toUpperCase() + c.slice(1) + '?';
-      $('#yes', s).onclick = () => { const note = $('#live-note', s); note.value = recording.r.run(c); note.scrollTop = note.scrollHeight; box.hidden = true; toast('Deleted. Undo is available'); };
+    if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('replace:')) {
+      const box = $('#confirm', s); box.hidden = false;
+      const removing = c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
+      $('p', box).textContent = c.startsWith('replace:') ? 'Replace “' + removing + '” with “' + c.slice(8).split('::')[1] + '”?' : 'Remove “' + (c.startsWith('remove:') ? removing : c) + '”?';
+      $('#yes', s).onclick = () => {
+        const result = c.startsWith('remove:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
+        const note = $('#live-note', s);
+        if (!result.ok) { $('p', box).textContent = result.reason === 'multiple' ? 'I found that phrase more than once. Please say a little more so I know which one you mean.' : 'I couldn’t find that exact phrase in your note. Nothing was removed.'; return; }
+        note.value = recording.r.snapshot().text; note.scrollTop = note.scrollHeight; box.hidden = true; toast(c.startsWith('replace:') ? 'Text replaced. Undo is available' : 'Removed. Undo is available');
+      };
       $('#no', s).onclick = () => box.hidden = true; return;
     }
     if (c.startsWith('no-text')) { $('#state', s).textContent = '● Transcription unavailable'; const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Chrome could not connect to its speech recognition service. Live text is unavailable in this session.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = messages[reason] || ('Live speech recognition stopped' + (reason ? ' (' + reason + ').' : '.')); return; }
     const feedback = {
       backspace: 'Removed the last character',
       undo: 'Undone',
+      redo: 'Redone',
       redo: 'Redone',
       'new line': 'Started a new line',
       'new paragraph': 'Started a new paragraph'
