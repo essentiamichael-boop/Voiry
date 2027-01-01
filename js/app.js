@@ -168,12 +168,12 @@ async function speak(item) {
       catch { toast('Could not save. Still recording'); }
       recording.saving = false; return;
     }
-    if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('replace:')) {
+    if (c.startsWith('delete') || c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('replace:')) {
       const box = $('#confirm', s); box.hidden = false;
-      const removing = c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
+      const removing = c.startsWith('remove-range:') ? c.slice(13).replace('::', ' through ') : c.startsWith('remove:') ? c.slice(7) : c.startsWith('replace:') ? c.slice(8).split('::')[0] : c;
       $('p', box).textContent = c.startsWith('replace:') ? 'Replace “' + removing + '” with “' + c.slice(8).split('::')[1] + '”?' : 'Remove “' + (c.startsWith('remove:') ? removing : c) + '”?';
       $('#yes', s).onclick = () => {
-        const result = c.startsWith('remove:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
+        const result = c.startsWith('remove:') || c.startsWith('remove-range:') || c.startsWith('replace:') ? recording.r.editResult(c) : (recording.r.run(c), {ok:true});
         const note = $('#live-note', s);
         if (!result.ok) { $('p', box).textContent = result.reason === 'multiple' ? 'I found that phrase more than once. Please say a little more so I know which one you mean.' : 'I couldn’t find that exact phrase in your note. Nothing was removed.'; return; }
         note.value = recording.r.snapshot().text; note.scrollTop = note.scrollHeight; box.hidden = true; toast(c.startsWith('replace:') ? 'Text replaced. Undo is available' : 'Removed. Undo is available');
