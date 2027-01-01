@@ -124,7 +124,7 @@ function lock() {
     $('#go', f).onclick = async () => { const e = await attempt(await hash($('#a', f).value.trim().toLowerCase()) === cfg.a); if (e) $('#err', f).textContent = e; else newPin(); };
   };
 }
-const unlock = () => { locked = false; close(); nav.hidden = false; render(); recover().catch(() => toast('A recording still needs recovery. Free some storage.')); };
+const unlock = () => { locked = false; close(); nav.hidden = false; render(); recover().catch(() => toast('A draft still needs recovery.')); };
 
 // Saving
 const fresh = type => ({ id: uid(), type, createdAt: Date.now(), title: '', parts: [] });
@@ -133,10 +133,10 @@ function titleFrom(text) {
     .trim();
   return t.split(/\s+/).slice(0, 6).map(w => w.slice(0, 1).toUpperCase() + w.slice(1)).join(' ');
 }
-async function savePart(item, text, audio, meta = {}) {
+async function savePart(item, text, meta = {}) {
   const at = Date.now() - (meta.duration || 0);
   const partId = meta.id || uid();
-  const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, audio, ...meta, mime: audio?.type, size: audio?.size, reminders: detect(text, at) }] };
+  const next = { ...item, title: item.title || titleFrom(text), parts: [...item.parts.filter(p => p.id !== partId), { id: partId, at, text, ...meta, reminders: detect(text, at) }] };
   await db.put(next); Object.assign(item, next);
 }
 async function addPart(item, ...args) {
@@ -152,9 +152,9 @@ async function speak(item) {
   const finish = async () => {
     if (!recording || recording.busy) return; recording.busy = true; $('#state', s).textContent = 'Saving';
     clearInterval(recording.t); await recording.writing?.catch(() => {});
-    const { text, audio, raw, duration } = recording.result ||= await recording.r.stop();
+    const { text, raw, duration } = recording.result ||= await recording.r.stop();
     try {
-      await addPart(item, text, audio, { id: partId, raw, duration, interrupted }); await db.setKV('draft', null); recording = null; close();
+      await addPart(item, text, { id: partId, raw, duration, interrupted }); await db.setKV('draft', null); recording = null; close();
       if (after) speak(fresh('note'));
     } catch { $('#state', s).textContent = 'Could not save. Free some storage, then tap Done.'; recording.busy = false; }
   };
@@ -164,8 +164,8 @@ async function speak(item) {
     if (c === 'new note') { after = true; return finish(); }
     if (c === 'save') {
       if (recording.saving || recording.busy) return; recording.saving = true;
-      const { text, audio, raw, duration } = recording.r.snapshot();
-      try { await (recording.writing = savePart(item, text, audio, { id: partId, raw, duration })); await checkpoint(); toast('Saved. Still recording'); }
+      const { text, raw, duration } = recording.r.snapshot();
+      try { await (recording.writing = savePart(item, text, { id: partId, raw, duration })); await checkpoint(); toast('Saved. Still recording'); }
       catch { toast('Could not save. Still recording'); }
       recording.saving = false; return;
     }
@@ -174,15 +174,15 @@ async function speak(item) {
       $('#yes', s).onclick = () => { const note = $('#live-note', s); note.value = recording.r.run(c); note.scrollTop = note.scrollHeight; box.hidden = true; toast('Deleted. Undo is available'); };
       $('#no', s).onclick = () => box.hidden = true; return;
     }
-    if (c.startsWith('no-text')) { $('#state', s).textContent = '● Audio only'; const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Chrome could not connect to its speech recognition service. Audio is recording, but live text is unavailable in this session.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = (messages[reason] || 'Live speech recognition stopped' + (reason ? ' (' + reason + ')' : '.')) + ' Audio is still recording.'; return; }
+    if (c.startsWith('no-text')) { $('#state', s).textContent = '● Transcription unavailable'; const reason = c.split(':')[1]?.trim(); const messages = { unsupported: 'This browser does not provide live speech recognition.', 'not-allowed': 'Microphone or speech recognition permission was denied. Allow microphone access in Chrome site settings.', 'service-not-allowed': 'Chrome speech recognition service is blocked on this device.', 'language-not-supported': 'The selected speech language is not supported.', network: 'Chrome could not connect to its speech recognition service. Live text is unavailable in this session.', 'audio-capture': 'The microphone could not be accessed by speech recognition.', 'start-failed': 'Chrome could not start speech recognition.' }; $('#note', s).textContent = messages[reason] || ('Live speech recognition stopped' + (reason ? ' (' + reason + ').' : '.')); return; }
     toast(c[0].toUpperCase() + c.slice(1) + (c === 'undo' || c === 'redo' ? '' : '. Say “undo” to reverse'));
   };
   try {
-    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, v => $('.wave', s).style.setProperty('--v', v), () => { interrupted = true; finish(); }, command);
+    const r = await record(t => { const note = $('#live-note', s); note.value = t; note.scrollTop = note.scrollHeight; }, () => {}, () => { interrupted = true; finish(); }, command);
     const start = Date.now(); let n = 0;
     recording = { r, t: setInterval(() => { $('#clock', s).textContent = new Date(Date.now() - start).toISOString().slice(11, 19); if (++n % 10 === 0) checkpoint(); }, 500) };
     $('#state', s).textContent = '● Connecting speech service';
-    if (!r.supported) { $('#live-note', s).placeholder = 'Live transcription is unavailable in this browser. Your audio is still recording.'; $('#note', s).textContent = 'Live transcription is unavailable. Audio recording is still active.'; }
+    if (!r.supported) { $('#live-note', s).placeholder = 'Live transcription is not supported here. Please type your entry instead.'; $('#note', s).textContent = 'This browser does not support live speech recognition. No audio is being recorded.'; }
     $('#done', s).disabled = false; $('#done', s).onclick = finish;
     recording.checkpoint = checkpoint; $('#keep', s).onclick = () => command('save');
     for (const c of ['undo', 'redo']) $('#' + c, s).onclick = () => (() => { const note = $('#live-note', s); note.value = r.run(c); note.scrollTop = note.scrollHeight; })();
@@ -194,8 +194,8 @@ async function speak(item) {
 async function recover() {
   const d = await db.getKV('draft'); if (!d) return;
   const item = await db.get(d.item.id) || d.item;
-  await addPart(item, d.text, d.audio, { id: d.partId, raw: d.raw, duration: d.duration, interrupted: true });
-  await db.setKV('draft', null); toast('Recovered an interrupted recording');
+  await addPart(item, d.text, { id: d.partId, raw: d.raw, duration: d.duration, interrupted: true });
+  await db.setKV('draft', null); toast('Recovered an interrupted draft');
 }
 async function type(item) {
   const slot = 'typed:' + (item.parts.length ? item.id : item.type), old = await db.getKV(slot) || '';
@@ -208,8 +208,8 @@ async function type(item) {
 // Screens
 const head = (t, extra = '') => `<div class="row between"><h1>${t}</h1>${extra}</div>`;
 const find = '<a class="btn" href="#search">Search</a>';
-const preview = x => esc(x.parts.map(p => p.text).join(' ').slice(0, 110) || 'Audio recording');
-const sound = x => x.parts.some(p => p.audio) ? ' · ♪ audio' : '';
+const preview = x => esc(x.parts.map(p => p.text).join(' ').slice(0, 110) || 'No text yet');
+const sound = () => '';
 let limit = 30;
 const more = l => l.length > limit ? '<button id="older">Show more</button>' : '';
 const stack = l => `<div class="stack">${l.slice(0, limit).map(x => `<a href="#item/${x.id}"><span class="date" aria-hidden="true"><b>${new Date(x.createdAt).getDate()}</b>${new Date(x.createdAt).toLocaleDateString(undefined, { month: 'short' })}</span><span class="text"><strong>${esc(x.title || 'Untitled')}</strong><span class="line">${preview(x)}</span><small>${day(x.createdAt)}, ${time(x.createdAt)}${sound(x)}</small></span></a>`).join('')}</div>${more(l)}`;
@@ -248,7 +248,7 @@ async function draw() {
   } else if (route === 'item') {
     const x = live.find(i => i.id === id); if (!x) return location.hash = 'home';
     view.innerHTML = `<div class="top"><a class="btn" href="#${x.type === 'note' ? 'notes' : 'diary'}">Back</a>${toggle()}</div><label class="title">Title<input id="title" value="${esc(x.title)}"></label><small>${navigator.onLine ? '' : 'Offline · '}Saved on this device · sync pending</small>` +
-      x.parts.map((p, i) => `<section class="card"><small>${day(p.at)}, ${time(p.at)}</small>${p.interrupted ? '<p class="warn">Interrupted recording. It may be incomplete.</p>' : ''}<textarea data-i="${i}" aria-label="Text">${esc(p.text)}</textarea>${p.audio ? `<audio controls src="${urls[urls.push(URL.createObjectURL(p.audio)) - 1]}"></audio><button class="danger noaudio" data-id="${i}">Delete audio</button>` : ''}` +
+      x.parts.map((p, i) => `<section class="card"><small>${day(p.at)}, ${time(p.at)}</small>${p.interrupted ? '<p class="warn">Interrupted dictation. It may be incomplete.</p>' : ''}<textarea data-i="${i}" aria-label="Text">${esc(p.text)}</textarea>` +
         (p.reminders || []).map(r => `<div class="card" data-r="${r.id}"><b class="warn">${status(r)}</b><label>Task<input name="task" value="${esc(r.task)}"></label><label>Date<input type="date" name="date" value="${r.date}"></label><label>Time<input type="time" name="time" value="${r.time}"></label><button class="send">Send to Remind</button> <button class="cancel">${r.cancelled ? 'Restore reminder' : 'Cancel reminder'}</button></div>`).join('') + '</section>').join('') +
       `<div class="row"><button class="primary" id="more">Speak more</button><button id="write">Type more</button><button class="danger" id="del">Delete</button></div>`;
     $('#title').onchange = e => { x.title = e.target.value; db.put(x); };
